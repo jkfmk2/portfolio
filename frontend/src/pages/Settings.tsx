@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import {
   deleteFxRate,
   deletePrice,
+  updateMarketData,
   upsertFxRate,
   upsertPrice,
 } from "../lib/api";
@@ -44,6 +45,16 @@ export default function SettingsPage() {
     instruments?.forEach((i) => map.set(i.id, i.symbol));
     return map;
   }, [instruments]);
+
+  const marketMutation = useMutation({
+    mutationFn: updateMarketData,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["prices"] });
+      queryClient.invalidateQueries({ queryKey: ["fx-rates"] });
+      queryClient.invalidateQueries({ queryKey: ["summary"] });
+      queryClient.invalidateQueries({ queryKey: ["report"] });
+    },
+  });
 
   const fxMutation = useMutation({
     mutationFn: upsertFxRate,
@@ -87,10 +98,61 @@ export default function SettingsPage() {
     <div>
       <PageHeader
         title="設定"
-        description="匯率與價格目前以手動維護，之後可接 TWSE / Yahoo Finance 自動更新"
+        description="價格與匯率自動更新：台股走 TWSE / TPEx，其他標的走 Yahoo Finance，匯率走 Frankfurter"
       />
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <Card className="p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-sm font-semibold text-slate-800">市場資料更新</p>
+            <p className="mt-1 text-xs text-slate-500">
+              抓取最近交易日收盤價與最新匯率；同日期資料會被自動更新覆蓋，包含手動輸入值。
+            </p>
+          </div>
+          <Button
+            size="md"
+            onClick={() => marketMutation.mutate()}
+            disabled={marketMutation.isPending}
+          >
+            <RefreshCw
+              size={15}
+              className={marketMutation.isPending ? "animate-spin" : ""}
+            />
+            {marketMutation.isPending ? "更新中..." : "立即更新"}
+          </Button>
+        </div>
+        {marketMutation.error ? (
+          <p className="mt-3 text-xs text-rose-600">
+            {String(marketMutation.error.message)}
+          </p>
+        ) : null}
+        {marketMutation.data ? (
+          <div className="mt-4 grid gap-2 text-xs text-slate-600 sm:grid-cols-3">
+            <p>
+              價格：新增 {marketMutation.data.prices.added}、更新{" "}
+              {marketMutation.data.prices.updated}、略過{" "}
+              {marketMutation.data.prices.skipped}
+            </p>
+            <p>
+              匯率：新增 {marketMutation.data.fx_rates.added}、更新{" "}
+              {marketMutation.data.fx_rates.updated}、略過{" "}
+              {marketMutation.data.fx_rates.skipped}
+            </p>
+            <p className="sm:text-right">
+              更新時間 {marketMutation.data.updated_at.slice(0, 16).replace("T", " ")}
+            </p>
+            {marketMutation.data.errors.length ? (
+              <ul className="sm:col-span-3 space-y-1 text-rose-600">
+                {marketMutation.data.errors.map((message, index) => (
+                  <li key={`${index}-${message}`}>{message}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+      </Card>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <Card className="p-5">
           <p className="text-xs font-medium text-slate-500">基準幣別</p>
           <p className="mt-1 text-2xl font-bold text-slate-900">
@@ -195,6 +257,7 @@ export default function SettingsPage() {
                     <th className="px-5 py-2 font-medium">日期</th>
                     <th className="px-3 py-2 font-medium">幣別對</th>
                     <th className="px-3 py-2 text-right font-medium">匯率</th>
+                    <th className="px-3 py-2 font-medium">來源</th>
                     <th className="px-5 py-2" />
                   </tr>
                 </thead>
@@ -209,6 +272,9 @@ export default function SettingsPage() {
                       </td>
                       <td className="tabular px-3 py-2.5 text-right font-medium text-slate-800">
                         {fmtNumber(r.rate, 4)}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Badge tone="neutral">{r.source}</Badge>
                       </td>
                       <td className="px-5 py-2.5 text-right">
                         <button
@@ -228,7 +294,7 @@ export default function SettingsPage() {
         </Card>
 
         <Card>
-          <CardHeader title="價格" subtitle="手動輸入收盤價，同日期會覆蓋" />
+          <CardHeader title="價格" subtitle="可手動輸入；自動更新會覆蓋同日期資料" />
           <div className="grid grid-cols-2 gap-3 border-b border-slate-100 px-5 py-4 sm:grid-cols-4">
             <Field label="標的" className="col-span-2 sm:col-span-1">
               <Select
@@ -288,6 +354,7 @@ export default function SettingsPage() {
                     <th className="px-5 py-2 font-medium">日期</th>
                     <th className="px-3 py-2 font-medium">標的</th>
                     <th className="px-3 py-2 text-right font-medium">收盤價</th>
+                    <th className="px-3 py-2 font-medium">來源</th>
                     <th className="px-5 py-2" />
                   </tr>
                 </thead>
@@ -301,6 +368,9 @@ export default function SettingsPage() {
                       <td className="tabular px-3 py-2.5 text-right font-medium text-slate-800">
                         {fmtPrice(p.close)}
                         <span className="ml-1 text-[10px] text-slate-400">{p.currency}</span>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Badge tone="neutral">{p.source}</Badge>
                       </td>
                       <td className="px-5 py-2.5 text-right">
                         <button

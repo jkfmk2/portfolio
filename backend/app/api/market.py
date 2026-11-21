@@ -5,9 +5,15 @@ from flask import Blueprint, jsonify, request
 from ..extensions import db
 from ..models import FxRate, Instrument, Price
 from ..schemas import FxRateIn, PriceIn
+from ..services.market_data import update_market_data
 from .common import error, get_json, parse
 
 bp = Blueprint("market", __name__, url_prefix="")
+
+
+@bp.post("/market/update")
+def update_market():
+    return jsonify(update_market_data())
 
 
 @bp.get("/prices")

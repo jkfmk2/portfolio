@@ -17,7 +17,7 @@
 - IRR 報表：以總資產計算年、月與自訂期間的年化內部報酬率（XIRR），並顯示自首次投入以來 IRR
 - 多幣別：以 TWD 為基準幣別，自動用匯率換算
 - 資產配置：依標的類型、幣別、帳戶統計
-- 市場資料：手動維護價格與匯率（同日期自動覆蓋）
+- 市場資料：一鍵自動更新最近交易日價格與匯率（同日期自動覆蓋）
 - 提醒：缺價格或匯率時會標示並以成本／1 換算
 
 ## 技術棧
@@ -135,6 +135,7 @@ cd backend
 | GET | `/api/portfolio/holdings` | 僅持倉與現金 |
 | GET | `/api/reports/income` | 期間已實現損益與股息／利息報表 |
 | GET | `/api/reports/irr` | 總資產年／月／自訂期間 IRR |
+| POST | `/api/market/update` | 抓取最近交易日價格與最新匯率並寫入 |
 | GET/POST | `/api/prices` | 價格列表 / 新增或覆蓋 |
 | GET/POST | `/api/fx-rates` | 匯率列表 / 新增或覆蓋 |
 | GET | `/api/meta` | 枚舉值、基準幣別 |
@@ -147,6 +148,26 @@ cd backend
 
 `/api/reports/irr` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（預設今年 1/1～今天）與 `?base=USD`；一律以所有帳戶總資產計算，不支援 `account_id`。回傳 `summary`（期間 IRR、期初／期末、投入／提出、損益）、`since_inception`（自首次投入以來 IRR）、`years`、`months`、`flows`（外部現金流明細）與 `warnings`。`irr_pct` 為年化百分點，無法計算時為 `null`。
 
+### 市場資料自動更新
+
+在設定頁按「立即更新」，或執行：
+
+```powershell
+cd backend
+..\.venv\Scripts\python.exe -m flask --app run.py update-market
+```
+
+更新規則：
+
+- 只處理 `is_active` 的股票與 ETF；債券、現金與停用標的會跳過。
+- 台股上市用 [TWSE OpenAPI](https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL)，上櫃用 [TPEx OpenAPI](https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes)；查不到時會再用 Yahoo Finance 的 `.TW` / `.TWO` 代碼嘗試。
+- 其他市場用 Yahoo Finance chart endpoint（非官方來源，可能失效）。
+- 匯率用 [Frankfurter](https://frankfurter.dev/) v2，以 `USD` 為基礎抓取使用中的幣別；`TWD → USD` 由反向匯率換算。
+- 只抓最近交易日，不補歷史。同日期資料一律覆蓋，`source` 會改成實際來源；原本手動輸入的值也會被覆蓋。
+- 單一來源失敗時，其他來源仍會更新，錯誤會顯示在更新結果中。
+
+回傳摘要包含 `prices`（新增／更新／略過／總數）、`fx_rates`（新增／更新／略過／總數）、`errors` 與 `updated_at`。
+
 ## 測試
 
 ```powershell
@@ -156,8 +177,8 @@ cd backend
 
 ## 建議的下一步
 
-1. **自動報價**：台股 TWSE OpenAPI、美股 Yahoo Finance，加一個每日排程更新 `prices`。
-2. **自動匯率**：央行或 exchangerate API 更新 `fx_rates`。
+1. **歷史回補**：抓取並儲存歷史收盤價，支援任意日期的淨值走勢。
+2. **每日排程**：用 Windows 工作排程定時執行 `flask update-market`。
 3. **淨值走勢**：用歷史價格重算每日總資產，畫折線圖。
 4. **報酬率**：TWR、與基準指數比較（XIRR 已完成）。
 5. **債券分析**：YTM、存續期間、到期現金流表。
@@ -170,7 +191,7 @@ cd backend
 
 - 目前沒有登入機制，設計為本機單人使用。
 - 所有資料在 `backend/data/app.db`，備份直接複製這個檔案即可。
-- 價格與匯率需手動維護，尚未接任何外部 API。
+- 價格與匯率可自動更新，但只抓最近交易日；過去日期若沒有歷史價格，仍會以平均成本估值。
 - `db.create_all()` 不會修改既有資料表。升級既有 DB 時請確認 `transactions` 已有 `cash_account_id`；沒有就執行：
   ```sql
   ALTER TABLE transactions ADD COLUMN cash_account_id INTEGER REFERENCES accounts(id);

@@ -334,6 +334,25 @@ export interface FxRateRow {
   created_at: string;
 }
 
+export interface MarketUpdateResult {
+  updated_at: string;
+  prices: {
+    added: number;
+    updated: number;
+    skipped: number;
+    total: number;
+    skipped_items: string[];
+  };
+  fx_rates: {
+    added: number;
+    updated: number;
+    skipped: number;
+    total: number;
+    skipped_items: string[];
+  };
+  errors: string[];
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     ...init,
@@ -438,6 +457,8 @@ export const getIrrReport = ({ from, to, base }: IrrReportParams) => {
 };
 
 /* market data */
+export const updateMarketData = () =>
+  request<MarketUpdateResult>("/market/update", { method: "POST" });
 export const listPrices = (instrumentId?: number) => {
   const query = instrumentId ? `?instrument_id=${instrumentId}` : "";
   return request<PriceRow[]>(`/prices${query}`);

@@ -12,6 +12,7 @@ def register_cli(app) -> None:
     app.cli.add_command(init_db)
     app.cli.add_command(seed_demo)
     app.cli.add_command(reset_db)
+    app.cli.add_command(update_market)
 
 
 @click.command("init-db")
@@ -131,3 +132,22 @@ def seed_demo() -> None:
 
     db.session.commit()
     click.echo("Demo portfolio loaded.")
+
+
+@click.command("update-market")
+@with_appcontext
+def update_market() -> None:
+    """Fetch the latest market prices and FX rates."""
+    from .services.market_data import update_market_data
+
+    result = update_market_data()
+    prices = result["prices"]
+    fx_rates = result["fx_rates"]
+    click.echo(
+        "Market data updated: "
+        f"prices {prices['added']} added / {prices['updated']} updated, "
+        f"fx {fx_rates['added']} added / {fx_rates['updated']} updated, "
+        f"{prices['skipped'] + fx_rates['skipped']} skipped."
+    )
+    for message in result["errors"]:
+        click.echo(f"  ! {message}", err=True)
