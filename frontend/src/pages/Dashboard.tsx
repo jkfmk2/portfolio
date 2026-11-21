@@ -17,6 +17,7 @@ import {
   Tooltip,
   BarChart,
   Bar,
+  LabelList,
   XAxis,
   YAxis,
 } from "recharts";
@@ -207,15 +208,22 @@ export default function Dashboard() {
         </Card>
 
         <Card className="lg:col-span-2">
-          <CardHeader title="幣別曝險" subtitle="依幣別換算基準幣別" />
+          <CardHeader title="幣別曝險" subtitle="佔總資產比例（依基準幣別換算）" />
           <div className="h-44 px-2 pt-4">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
                 data={s.allocation_by_currency}
                 layout="vertical"
-                margin={{ top: 0, right: 16, bottom: 0, left: 8 }}
+                margin={{ top: 0, right: 56, bottom: 0, left: 8 }}
               >
-                <XAxis type="number" hide />
+                <XAxis
+                  type="number"
+                  hide
+                  domain={[
+                    (dataMin: number) => Math.min(0, dataMin),
+                    (dataMax: number) => Math.max(100, dataMax),
+                  ]}
+                />
                 <YAxis
                   type="category"
                   dataKey="key"
@@ -225,10 +233,23 @@ export default function Dashboard() {
                   tick={{ fontSize: 12, fill: "#64748b" }}
                 />
                 <Tooltip
-                  formatter={(value) => fmtMoney(Number(value), currency)}
+                  formatter={(value, _name, item) => {
+                    const row = item?.payload as { key?: string; value?: number } | undefined;
+                    return [
+                      `${fmtNumber(Number(value), 1)}% · ${fmtMoney(Number(row?.value ?? 0), currency)}`,
+                      row?.key ?? "",
+                    ];
+                  }}
                   contentStyle={{ borderRadius: 10, border: "1px solid #e2e8f0", fontSize: 12 }}
                 />
-                <Bar dataKey="value" radius={[0, 6, 6, 0]} fill="#0ea5e9" barSize={18} />
+                <Bar dataKey="pct" radius={[0, 6, 6, 0]} fill="#0ea5e9" barSize={18}>
+                  <LabelList
+                    dataKey="pct"
+                    position="right"
+                    formatter={(value) => `${fmtNumber(Number(value), 1)}%`}
+                    className="fill-slate-600 text-[11px]"
+                  />
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
