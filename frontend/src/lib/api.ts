@@ -400,6 +400,19 @@ export const updateTransaction = (id: number, body: Record<string, unknown>) =>
 export const deleteTransaction = (id: number) =>
   request<void>(`/transactions/${id}`, { method: "DELETE" });
 
+export interface TransferInput {
+  from_account_id: number;
+  to_account_id: number;
+  trade_date: string;
+  amount: number;
+  // Credited amount in the target account's currency; required for FX transfers.
+  to_amount?: number;
+  note?: string | null;
+}
+
+export const createTransfer = (body: TransferInput) =>
+  request<{ transactions: Transaction[] }>("/transactions/transfer", json("POST", body));
+
 /* portfolio */
 export const getSummary = (date?: string, base?: string, accountId?: number) => {
   const params = new URLSearchParams();

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeftRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { deleteTransaction, type Transaction } from "../lib/api";
 import { useAccounts, useInstruments, useMeta, useTransactions } from "../lib/hooks";
 import { fmtDate, fmtMoney, fmtPrice, fmtQty } from "../lib/format";
@@ -32,6 +32,7 @@ const TONE: Record<string, string> = {
 export default function Transactions() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
+  const [transferMode, setTransferMode] = useState(false);
   const [accountId, setAccountId] = useState("");
   const [type, setType] = useState("");
 
@@ -68,11 +69,19 @@ export default function Transactions() {
 
   const openCreate = () => {
     setEditing(null);
+    setTransferMode(false);
+    setOpen(true);
+  };
+
+  const openTransfer = () => {
+    setEditing(null);
+    setTransferMode(true);
     setOpen(true);
   };
 
   const openEdit = (txn: Transaction) => {
     setEditing(txn);
+    setTransferMode(false);
     setOpen(true);
   };
 
@@ -82,9 +91,18 @@ export default function Transactions() {
         title="交易紀錄"
         description="所有持倉與損益都由這裡的流水帳推算"
         action={
-          <Button onClick={openCreate} disabled={!accounts?.length || !meta}>
-            <Plus size={16} /> 新增交易
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              onClick={openTransfer}
+              disabled={(accounts?.length ?? 0) < 2 || !meta}
+            >
+              <ArrowLeftRight size={16} /> 轉帳
+            </Button>
+            <Button onClick={openCreate} disabled={!accounts?.length || !meta}>
+              <Plus size={16} /> 新增交易
+            </Button>
+          </div>
         }
       />
 
@@ -255,27 +273,31 @@ export default function Transactions() {
 
       <Modal
         open={open}
-        title={editing ? `編輯交易 #${editing.id}` : "新增交易"}
+        title={editing ? `編輯交易 #${editing.id}` : transferMode ? "新增轉帳" : "新增交易"}
         onClose={() => {
           setOpen(false);
           setEditing(null);
+          setTransferMode(false);
         }}
         width="max-w-lg"
       >
         {accounts && instruments && meta ? (
           <TransactionForm
-            key={editing?.id ?? "new"}
+            key={editing?.id ?? (transferMode ? "transfer" : "new")}
             accounts={accounts}
             instruments={instruments}
             meta={meta}
             initial={editing ?? undefined}
+            initialType={transferMode ? "transfer" : undefined}
             onDone={() => {
               setOpen(false);
               setEditing(null);
+              setTransferMode(false);
             }}
             onCancel={() => {
               setOpen(false);
               setEditing(null);
+              setTransferMode(false);
             }}
           />
         ) : null}

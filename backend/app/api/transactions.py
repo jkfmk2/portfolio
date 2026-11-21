@@ -7,7 +7,7 @@ from sqlalchemy import or_
 
 from ..extensions import db
 from ..models import Account, Instrument, Transaction
-from ..schemas import TransactionIn, TransactionUpdate
+from ..schemas import TransactionIn, TransactionUpdate, TransferIn
 from .common import apply_fields, error, get_json, parse
 
 bp = Blueprint("transactions", __name__, url_prefix="/transactions")
@@ -112,6 +112,49 @@ def create_transaction():
     db.session.add(txn)
     db.session.commit()
     return jsonify(txn.to_dict()), 201
+
+
+@bp.post("/transfer")
+def create_transfer():
+    """Create both legs of an internal account-to-account transfer atomically."""
+    payload, err = parse(TransferIn, get_json())
+    if err:
+        return err
+
+    source = db.session.get(Account, payload.from_account_id)
+    target = db.session.get(Account, payload.to_account_id)
+    if not source or not target:
+        return error("account_not_found", 404)
+    if source.id == target.id:
+        return error("same_account", 400)
+
+    # A transfer does not perform FX by itself. Cross-currency moves need the
+    # credited amount supplied explicitly (recorded as an FX conversion).
+    if source.currency != target.currency and payload.to_amount is None:
+        return error("to_amount_required", 400)
+
+    amount_in = payload.to_amount if payload.to_amount is not None else payload.amount
+    legs = [
+        Transaction(
+            account_id=source.id,
+            type="transfer_out",
+            trade_date=payload.trade_date,
+            gross_amount=payload.amount,
+            currency=source.currency,
+            note=payload.note,
+        ),
+        Transaction(
+            account_id=target.id,
+            type="transfer_in",
+            trade_date=payload.trade_date,
+            gross_amount=amount_in,
+            currency=target.currency,
+            note=payload.note,
+        ),
+    ]
+    db.session.add_all(legs)
+    db.session.commit()
+    return jsonify({"transactions": [leg.to_dict() for leg in legs]}), 201
 
 
 @bp.get("/<int:txn_id>")

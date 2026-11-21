@@ -157,6 +157,19 @@ class TransactionIn(BaseModel):
         return _upper(v)
 
 
+class TransferIn(BaseModel):
+    """A matched ``transfer_out`` / ``transfer_in`` pair between two accounts."""
+
+    from_account_id: int
+    to_account_id: int
+    trade_date: date
+    amount: float = Field(gt=0)
+    # Required when the two accounts use different currencies: the amount
+    # credited to the target account after conversion.
+    to_amount: float | None = Field(default=None, gt=0)
+    note: str | None = None
+
+
 class TransactionUpdate(BaseModel):
     account_id: int | None = None
     cash_account_id: int | None = None
