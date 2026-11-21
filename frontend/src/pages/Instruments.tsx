@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import {
   createInstrument,
   deleteInstrument,
+  updateInstrument,
   type AssetType,
   type Instrument,
 } from "../lib/api";
@@ -41,9 +42,35 @@ const EMPTY = {
   note: "",
 };
 
+type FormState = typeof EMPTY;
+
+const numberText = (value: number | null | undefined) =>
+  value == null ? "" : String(value);
+
+function toForm(i: Instrument): FormState {
+  return {
+    symbol: i.symbol,
+    name: i.name ?? "",
+    asset_type: i.asset_type,
+    currency: i.currency,
+    market: i.market,
+    exchange: i.exchange ?? "",
+    face_value: numberText(i.face_value),
+    coupon_rate: numberText(i.coupon_rate),
+    coupon_frequency: numberText(i.coupon_frequency),
+    maturity_date: i.maturity_date ?? "",
+    issue_date: i.issue_date ?? "",
+    isin: i.isin ?? "",
+    credit_rating: i.credit_rating ?? "",
+    interest_rate: numberText(i.interest_rate),
+    note: i.note ?? "",
+  };
+}
+
 export default function Instruments() {
   const [open, setOpen] = useState(false);
-  const [form, setForm] = useState(EMPTY);
+  const [editing, setEditing] = useState<Instrument | null>(null);
+  const [form, setForm] = useState<FormState>(EMPTY);
   const { data: instruments, isLoading } = useInstruments();
   const { data: meta } = useMeta();
   const { data: summary } = useSummary();
@@ -60,11 +87,15 @@ export default function Instruments() {
     return map;
   }, [summary]);
 
-  const create = useMutation({
-    mutationFn: createInstrument,
+  const save = useMutation({
+    mutationFn: ({ id, payload }: { id?: number; payload: Partial<Instrument> }) =>
+      id ? updateInstrument(id, payload) : createInstrument(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["instruments"] });
+      queryClient.invalidateQueries({ queryKey: ["summary"] });
+      queryClient.invalidateQueries({ queryKey: ["report"] });
       setOpen(false);
+      setEditing(null);
       setForm(EMPTY);
     },
   });
@@ -91,19 +122,31 @@ export default function Instruments() {
       exchange: form.exchange || null,
       note: form.note || null,
     };
-    if (form.asset_type === "bond") {
-      payload.face_value = form.face_value ? Number(form.face_value) : null;
-      payload.coupon_rate = form.coupon_rate ? Number(form.coupon_rate) : null;
-      payload.coupon_frequency = form.coupon_frequency ? Number(form.coupon_frequency) : null;
-      payload.maturity_date = form.maturity_date || null;
-      payload.issue_date = form.issue_date || null;
-      payload.isin = form.isin || null;
-      payload.credit_rating = form.credit_rating || null;
-    }
-    if (form.asset_type === "cash") {
-      payload.interest_rate = form.interest_rate ? Number(form.interest_rate) : null;
-    }
-    create.mutate(payload as Partial<Instrument>);
+    const isBond = form.asset_type === "bond";
+    payload.face_value = isBond && form.face_value ? Number(form.face_value) : null;
+    payload.coupon_rate = isBond && form.coupon_rate ? Number(form.coupon_rate) : null;
+    payload.coupon_frequency =
+      isBond && form.coupon_frequency ? Number(form.coupon_frequency) : null;
+    payload.maturity_date = isBond ? form.maturity_date || null : null;
+    payload.issue_date = isBond ? form.issue_date || null : null;
+    payload.isin = isBond ? form.isin || null : null;
+    payload.credit_rating = isBond ? form.credit_rating || null : null;
+    payload.interest_rate =
+      form.asset_type === "cash" && form.interest_rate ? Number(form.interest_rate) : null;
+
+    save.mutate({ id: editing?.id, payload: payload as Partial<Instrument> });
+  };
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm(EMPTY);
+    setOpen(true);
+  };
+
+  const openEdit = (i: Instrument) => {
+    setEditing(i);
+    setForm(toForm(i));
+    setOpen(true);
   };
 
   return (
@@ -112,7 +155,7 @@ export default function Instruments() {
         title="投資標的"
         description="股票、ETF、債券與現金標的的主檔"
         action={
-          <Button onClick={() => setOpen(true)}>
+          <Button onClick={openCreate}>
             <Plus size={16} /> 新增標的
           </Button>
         }
@@ -126,7 +169,7 @@ export default function Instruments() {
             title="還沒有標的"
             description="新增股票、ETF 或債券後，就能在交易中選取。"
             action={
-              <Button onClick={() => setOpen(true)}>
+              <Button onClick={openCreate}>
                 <Plus size={16} /> 新增標的
               </Button>
             }
@@ -179,15 +222,24 @@ export default function Instruments() {
                         : "—"}
                     </td>
                     <td className="px-5 py-3 text-right">
-                      <button
-                        onClick={() => {
-                          if (window.confirm(`刪除標的「${i.symbol}」？`)) remove.mutate(i.id);
-                        }}
-                        className="rounded-lg p-1.5 text-slate-300 transition hover:bg-rose-50 hover:text-rose-600"
-                        aria-label="刪除"
-                      >
-                        <Trash2 size={15} />
-                      </button>
+                      <div className="flex justify-end gap-1">
+                        <button
+                          onClick={() => openEdit(i)}
+                          className="rounded-lg p-1.5 text-slate-300 transition hover:bg-slate-100 hover:text-slate-700"
+                          aria-label="編輯"
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (window.confirm(`刪除標的「${i.symbol}」？`)) remove.mutate(i.id);
+                          }}
+                          className="rounded-lg p-1.5 text-slate-300 transition hover:bg-rose-50 hover:text-rose-600"
+                          aria-label="刪除"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -199,7 +251,7 @@ export default function Instruments() {
 
       <Modal
         open={open}
-        title="新增標的"
+        title={editing ? `編輯標的 ${editing.symbol}` : "新增標的"}
         width="max-w-2xl"
         onClose={() => setOpen(false)}
         footer={
@@ -207,8 +259,8 @@ export default function Instruments() {
             <Button variant="secondary" onClick={() => setOpen(false)}>
               取消
             </Button>
-            <Button onClick={submit} disabled={!form.symbol || create.isPending}>
-              {create.isPending ? "儲存中…" : "建立標的"}
+            <Button onClick={submit} disabled={!form.symbol || save.isPending}>
+              {save.isPending ? "儲存中…" : editing ? "儲存修改" : "建立標的"}
             </Button>
           </>
         }
@@ -348,9 +400,9 @@ export default function Instruments() {
           <Field label="備註">
             <Textarea value={form.note} onChange={(e) => set("note", e.target.value)} placeholder="選填" />
           </Field>
-          {create.error ? (
+          {save.error ? (
             <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">
-              {String(create.error.message)}
+              {String(save.error.message)}
             </p>
           ) : null}
         </div>

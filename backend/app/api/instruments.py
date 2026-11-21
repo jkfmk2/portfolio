@@ -62,6 +62,15 @@ def update_instrument(instrument_id: int):
     changes = payload.model_dump(exclude_unset=True)
     if "symbol" in changes and changes["symbol"]:
         changes["symbol"] = changes["symbol"].upper()
+    final_symbol = changes.get("symbol", instrument.symbol)
+    final_market = changes.get("market", instrument.market)
+    duplicate = Instrument.query.filter(
+        Instrument.symbol == final_symbol,
+        Instrument.market == final_market,
+        Instrument.id != instrument_id,
+    ).first()
+    if duplicate:
+        return error("instrument_already_exists", 409)
     apply_fields(instrument, changes)
     db.session.commit()
     return jsonify(instrument.to_dict())
