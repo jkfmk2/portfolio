@@ -34,6 +34,7 @@ export default function Transactions() {
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [transferMode, setTransferMode] = useState(false);
   const [accountId, setAccountId] = useState("");
+  const [instrumentId, setInstrumentId] = useState("");
   const [type, setType] = useState("");
 
   const { data: accounts } = useAccounts();
@@ -41,6 +42,7 @@ export default function Transactions() {
   const { data: meta } = useMeta();
   const { data, isLoading, error } = useTransactions({
     account_id: accountId ? Number(accountId) : undefined,
+    instrument_id: instrumentId ? Number(instrumentId) : undefined,
     type: type || undefined,
     limit: 300,
   });
@@ -129,6 +131,18 @@ export default function Transactions() {
               ))}
             </Select>
             <Select
+              className="w-auto min-w-48"
+              value={instrumentId}
+              onChange={(e) => setInstrumentId(e.target.value)}
+            >
+              <option value="">所有標的</option>
+              {instruments?.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.label}
+                </option>
+              ))}
+            </Select>
+            <Select
               className="w-auto min-w-32"
               value={type}
               onChange={(e) => setType(e.target.value)}
@@ -156,8 +170,12 @@ export default function Transactions() {
               </div>
             ) : !data || data.items.length === 0 ? (
               <EmptyState
-                title="還沒有交易"
-                description="點右上角「新增交易」，從第一筆入金或買入開始。"
+                title={accountId || instrumentId || type ? "沒有符合條件的交易" : "還沒有交易"}
+                description={
+                  accountId || instrumentId || type
+                    ? "試試調整上方的帳戶、標的或類型篩選。"
+                    : "點右上角「新增交易」，從第一筆入金或買入開始。"
+                }
               />
             ) : (
               <div className="overflow-x-auto">
