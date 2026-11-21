@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { ChevronRight, Plus, Trash2, Wallet } from "lucide-react";
+import { ChevronRight, Pencil, Plus, Trash2, Wallet } from "lucide-react";
 import {
   createAccount,
   deleteAccount,
+  updateAccount,
   type Account,
   type AccountType,
 } from "../lib/api";
@@ -30,33 +31,53 @@ const ACCOUNT_TONE: Record<AccountType, string> = {
   cash: "bond",
 };
 
+const EMPTY = {
+  name: "",
+  broker: "",
+  account_type: "broker" as AccountType,
+  currency: "TWD",
+  note: "",
+  is_active: true,
+};
+
+type FormState = typeof EMPTY;
+
+function toForm(a: Account): FormState {
+  return {
+    name: a.name,
+    broker: a.broker ?? "",
+    account_type: a.account_type,
+    currency: a.currency,
+    note: a.note ?? "",
+    is_active: a.is_active,
+  };
+}
+
 export default function Accounts() {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<Account | null>(null);
+  const [form, setForm] = useState<FormState>(EMPTY);
   const navigate = useNavigate();
   const { data: accounts, isLoading } = useAccounts();
   const { data: meta } = useMeta();
   const { data: summary } = useSummary();
   const queryClient = useQueryClient();
 
-  const [name, setName] = useState("");
-  const [broker, setBroker] = useState("");
-  const [accountType, setAccountType] = useState<AccountType>("broker");
-  const [currency, setCurrency] = useState("TWD");
-  const [note, setNote] = useState("");
-
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    queryClient.invalidateQueries({ queryKey: ["transactions"] });
     queryClient.invalidateQueries({ queryKey: ["summary"] });
+    queryClient.invalidateQueries({ queryKey: ["report"] });
   };
 
-  const create = useMutation({
-    mutationFn: createAccount,
+  const save = useMutation({
+    mutationFn: ({ id, payload }: { id?: number; payload: Partial<Account> }) =>
+      id ? updateAccount(id, payload) : createAccount(payload),
     onSuccess: () => {
       invalidate();
       setOpen(false);
-      setName("");
-      setBroker("");
-      setNote("");
+      setEditing(null);
+      setForm(EMPTY);
     },
   });
 
@@ -78,13 +99,29 @@ export default function Accounts() {
       .reduce((sum, p) => sum + p.amount, 0) ?? 0;
 
   const submit = () => {
-    create.mutate({
-      name,
-      broker: broker || null,
-      account_type: accountType,
-      currency,
-      note: note || null,
-    } as Partial<Account>);
+    save.mutate({
+      id: editing?.id,
+      payload: {
+        name: form.name,
+        broker: form.broker || null,
+        account_type: form.account_type,
+        currency: form.currency,
+        note: form.note || null,
+        is_active: form.is_active,
+      },
+    });
+  };
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm(EMPTY);
+    setOpen(true);
+  };
+
+  const openEdit = (a: Account) => {
+    setEditing(a);
+    setForm(toForm(a));
+    setOpen(true);
   };
 
   return (
@@ -93,7 +130,7 @@ export default function Accounts() {
         title="帳戶"
         description="證券戶、銀行戶與現金錢包，現金餘額由交易推算；點選任一列查看該帳戶持倉"
         action={
-          <Button onClick={() => setOpen(true)}>
+          <Button onClick={openCreate}>
             <Plus size={16} /> 新增帳戶
           </Button>
         }
@@ -107,7 +144,7 @@ export default function Accounts() {
             title="還沒有帳戶"
             description="建立第一個證券或現金帳戶，才能開始記錄交易。"
             action={
-              <Button onClick={() => setOpen(true)}>
+              <Button onClick={openCreate}>
                 <Plus size={16} /> 新增帳戶
               </Button>
             }
@@ -158,6 +195,16 @@ export default function Accounts() {
                     </td>
                     <td className="px-5 py-3 text-right">
                       <div className="flex items-center justify-end gap-1">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEdit(a);
+                          }}
+                          className="rounded-lg p-1.5 text-slate-300 transition hover:bg-slate-100 hover:text-slate-700"
+                          aria-label="編輯"
+                        >
+                          <Pencil size={15} />
+                        </button>
                         <ChevronRight size={15} className="text-slate-300" />
                         <button
                           onClick={(e) => {
@@ -181,28 +228,40 @@ export default function Accounts() {
 
       <Modal
         open={open}
-        title="新增帳戶"
+        title={editing ? `編輯帳戶 ${editing.name}` : "新增帳戶"}
+        description={
+          editing ? "修改帳戶基本資料；既有交易紀錄不會被改寫。" : undefined
+        }
         onClose={() => setOpen(false)}
         footer={
           <>
             <Button variant="secondary" onClick={() => setOpen(false)}>
               取消
             </Button>
-            <Button onClick={submit} disabled={!name || create.isPending}>
-              {create.isPending ? "儲存中…" : "建立帳戶"}
+            <Button onClick={submit} disabled={!form.name || save.isPending}>
+              {save.isPending ? "儲存中…" : editing ? "儲存修改" : "建立帳戶"}
             </Button>
           </>
         }
       >
         <div className="space-y-4">
           <Field label="帳戶名稱">
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="例：玉山證券" />
+            <Input
+              value={form.name}
+              onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+              placeholder="例：玉山證券"
+            />
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="類型">
               <Select
-                value={accountType}
-                onChange={(e) => setAccountType(e.target.value as AccountType)}
+                value={form.account_type}
+                onChange={(e) =>
+                  setForm((prev) => ({
+                    ...prev,
+                    account_type: e.target.value as AccountType,
+                  }))
+                }
               >
                 {meta?.account_types.map((t) => (
                   <option key={t.value} value={t.value}>
@@ -212,7 +271,10 @@ export default function Accounts() {
               </Select>
             </Field>
             <Field label="幣別">
-              <Select value={currency} onChange={(e) => setCurrency(e.target.value)}>
+              <Select
+                value={form.currency}
+                onChange={(e) => setForm((prev) => ({ ...prev, currency: e.target.value }))}
+              >
                 {meta?.currencies.map((c) => (
                   <option key={c} value={c}>
                     {c}
@@ -222,14 +284,33 @@ export default function Accounts() {
             </Field>
           </div>
           <Field label="券商 / 銀行">
-            <Input value={broker} onChange={(e) => setBroker(e.target.value)} placeholder="選填" />
+            <Input
+              value={form.broker}
+              onChange={(e) => setForm((prev) => ({ ...prev, broker: e.target.value }))}
+              placeholder="選填"
+            />
           </Field>
           <Field label="備註">
-            <Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="選填" />
+            <Textarea
+              value={form.note}
+              onChange={(e) => setForm((prev) => ({ ...prev, note: e.target.value }))}
+              placeholder="選填"
+            />
           </Field>
-          {create.error ? (
+          <label className="flex items-center gap-2 text-sm text-slate-600">
+            <input
+              type="checkbox"
+              checked={form.is_active}
+              onChange={(e) =>
+                setForm((prev) => ({ ...prev, is_active: e.target.checked }))
+              }
+              className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            啟用中
+          </label>
+          {save.error ? (
             <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">
-              {String(create.error.message)}
+              {String(save.error.message)}
             </p>
           ) : null}
         </div>
