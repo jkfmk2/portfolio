@@ -161,7 +161,7 @@ export default function Transactions() {
               />
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[1120px] text-sm">
+                <table className="w-full min-w-[1200px] text-sm">
                   <thead>
                     <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
                       <th className="px-5 py-2.5 font-medium">日期</th>
@@ -174,14 +174,16 @@ export default function Transactions() {
                       <th className="px-3 py-2.5 text-right font-medium">手續費</th>
                       <th className="px-3 py-2.5 text-right font-medium">稅費</th>
                       <th className="px-3 py-2.5 text-right font-medium">淨額</th>
-                      <th className="px-3 py-2.5 font-medium">幣別</th>
+                      <th className="w-20 min-w-20 px-3 py-2.5 font-medium">幣別</th>
                       <th className="sticky right-0 border-l border-slate-100 bg-white px-5 py-2.5" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-50">
                     {data.items.map((t) => (
                       <tr key={t.id} className="group hover:bg-slate-50/60">
-                        <td className="tabular px-5 py-3 text-slate-600">{fmtDate(t.trade_date)}</td>
+                        <td className="tabular whitespace-nowrap px-5 py-3 text-slate-600">
+                          {fmtDate(t.trade_date)}
+                        </td>
                         <td className="px-3 py-3">
                           <Badge tone={TONE[t.type] ?? "neutral"}>
                             {labels.get(t.type) ?? t.type}
@@ -215,16 +217,16 @@ export default function Transactions() {
                         <td className="tabular px-3 py-3 text-right text-slate-600">
                           {t.price ? fmtPrice(t.price) : "—"}
                         </td>
-                        <td className="tabular px-3 py-3 text-right font-medium text-slate-800">
+                        <td className="tabular whitespace-nowrap px-3 py-3 text-right font-medium text-slate-800">
                           {fmtMoney(t.gross_amount, t.currency, 2)}
                         </td>
-                        <td className="tabular px-3 py-3 text-right text-slate-600">
+                        <td className="tabular whitespace-nowrap px-3 py-3 text-right text-slate-600">
                           {t.fee ? fmtMoney(t.fee, t.currency, 2) : "—"}
                         </td>
-                        <td className="tabular px-3 py-3 text-right text-slate-600">
+                        <td className="tabular whitespace-nowrap px-3 py-3 text-right text-slate-600">
                           {t.tax ? fmtMoney(t.tax, t.currency, 2) : "—"}
                         </td>
-                        <td className="tabular px-3 py-3 text-right">
+                        <td className="tabular whitespace-nowrap px-3 py-3 text-right">
                           {t.cash_flow === null ? (
                             <span className="text-slate-400">—</span>
                           ) : (
@@ -240,7 +242,9 @@ export default function Transactions() {
                             </span>
                           )}
                         </td>
-                        <td className="px-3 py-3 text-xs text-slate-500">{t.currency}</td>
+                        <td className="w-20 min-w-20 whitespace-nowrap px-3 py-3 text-xs text-slate-500">
+                          {t.currency}
+                        </td>
                         <td className="sticky right-0 border-l border-slate-100 bg-white px-5 py-3 text-right group-hover:bg-slate-50">
                           <div className="flex justify-end gap-1">
                             <button
