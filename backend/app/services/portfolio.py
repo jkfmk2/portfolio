@@ -114,6 +114,12 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
     unrealized_base = 0.0
     realized_base = 0.0
     income_base = 0.0
+    securities_by_currency: dict[str, float] = defaultdict(float)
+    cost_basis_by_currency: dict[str, float] = defaultdict(float)
+    unrealized_by_currency: dict[str, float] = defaultdict(float)
+    realized_by_currency: dict[str, float] = defaultdict(float)
+    income_by_currency: dict[str, float] = defaultdict(float)
+    cash_by_currency: dict[str, float] = defaultdict(float)
 
     for (holding_account_id, instrument_id), state in states.items():
         instrument = db.session.get(Instrument, instrument_id)
@@ -126,15 +132,18 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
         if quantity <= 0 and not realized and not income:
             continue
 
-        fx = get_fx_rate(instrument.currency, base_currency, as_of)
+        currency = instrument.currency
+        fx = get_fx_rate(currency, base_currency, as_of)
         if fx is None:
-            warnings.append(f"缺少 {instrument.currency}/{base_currency} 匯率，暫以 1 換算")
+            warnings.append(f"缺少 {currency}/{base_currency} 匯率，暫以 1 換算")
             fx = 1.0
 
         # Realized P&L and income belong to the account even after the position
         # is fully closed, so they are accumulated before the quantity check.
         realized_base += realized * fx
         income_base += income * fx
+        realized_by_currency[currency] += realized
+        income_by_currency[currency] += income
 
         if quantity <= 0:
             continue
@@ -154,6 +163,9 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
         market_value = quantity * price
         cost_basis = quantity * state["avg_cost"]
         unrealized = market_value - cost_basis
+        securities_by_currency[currency] += market_value
+        cost_basis_by_currency[currency] += cost_basis
+        unrealized_by_currency[currency] += unrealized
 
         holdings.append(
             {
@@ -195,6 +207,7 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
     for (cash_account_id, currency), amount in cash.items():
         if abs(amount) < 0.01:
             continue
+        cash_by_currency[currency] += amount
         account = accounts.get(cash_account_id)
         fx = get_fx_rate(currency, base_currency, as_of)
         if fx is None:
@@ -255,10 +268,36 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
     holdings.sort(key=lambda h: h["market_value_base"], reverse=True)
     cash_positions.sort(key=lambda p: p["value_base"], reverse=True)
 
+    account = accounts.get(account_id) if account_id is not None else None
+    currency_codes = (
+        set(securities_by_currency)
+        | set(cost_basis_by_currency)
+        | set(unrealized_by_currency)
+        | set(realized_by_currency)
+        | set(income_by_currency)
+        | set(cash_by_currency)
+    )
+    if account:
+        currency_codes.add(account.currency)
+    totals_by_currency = {
+        code: {
+            "total_value": round(securities_by_currency.get(code, 0.0) + cash_by_currency.get(code, 0.0), 2),
+            "securities_value": round(securities_by_currency.get(code, 0.0), 2),
+            "cash_value": round(cash_by_currency.get(code, 0.0), 2),
+            "cost_basis": round(cost_basis_by_currency.get(code, 0.0), 2),
+            "unrealized_pnl": round(unrealized_by_currency.get(code, 0.0), 2),
+            "realized_pnl": round(realized_by_currency.get(code, 0.0), 2),
+            "income": round(income_by_currency.get(code, 0.0), 2),
+        }
+        for code in sorted(currency_codes)
+    }
+
     return {
         "as_of": as_of.isoformat(),
         "base_currency": base_currency,
         "account_id": account_id,
+        "account_currency": account.currency if account else None,
+        "totals_by_currency": totals_by_currency,
         "total_value": round(total_value, 2),
         "securities_value": round(securities_value, 2),
         "cash_value": round(cash_value, 2),

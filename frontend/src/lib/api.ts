@@ -126,10 +126,22 @@ export interface AllocationSlice {
   pct: number;
 }
 
+export interface CurrencyTotals {
+  total_value: number;
+  securities_value: number;
+  cash_value: number;
+  cost_basis: number;
+  unrealized_pnl: number;
+  realized_pnl: number;
+  income: number;
+}
+
 export interface PortfolioSummary {
   as_of: string;
   base_currency: string;
   account_id: number | null;
+  account_currency: string | null;
+  totals_by_currency: Record<string, CurrencyTotals>;
   total_value: number;
   securities_value: number;
   cash_value: number;

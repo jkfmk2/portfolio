@@ -76,6 +76,16 @@ export default function AccountDetail() {
 
   const s = summary;
   const currency = s.base_currency;
+  const originalCurrency = s.account_currency ?? account.currency;
+  const originalTotals = s.totals_by_currency[originalCurrency];
+  const originalLine = (value: number) => {
+    if (!originalTotals || originalCurrency === s.base_currency) return null;
+    return (
+      <p className="mt-0.5 text-xs text-slate-400">
+        原幣 {fmtMoney(value, originalCurrency, 2)}
+      </p>
+    );
+  };
   const accountTypeLabel =
     meta?.account_types.find((t) => t.value === account.account_type)?.label ??
     account.account_type;
@@ -121,6 +131,7 @@ export default function AccountDetail() {
             {fmtMoney(s.total_value, currency)}
           </p>
           <p className="mt-1.5 text-xs text-slate-500">{currency} 計價</p>
+          {originalLine(originalTotals?.total_value ?? 0)}
         </Card>
 
         <Card className="p-5">
@@ -134,6 +145,7 @@ export default function AccountDetail() {
             {fmtMoney(s.securities_value, currency)}
           </p>
           <p className="mt-1.5 text-xs text-slate-500">成本 {fmtMoney(s.cost_basis, currency)}</p>
+          {originalLine(originalTotals?.securities_value ?? 0)}
         </Card>
 
         <Card className="p-5">
@@ -147,6 +159,7 @@ export default function AccountDetail() {
             {fmtMoney(s.cash_value, currency)}
           </p>
           <p className="mt-1.5 text-xs text-slate-500">{s.cash_positions.length} 個現金部位</p>
+          {originalLine(originalTotals?.cash_value ?? 0)}
         </Card>
 
         <Card className="p-5">
@@ -167,6 +180,7 @@ export default function AccountDetail() {
           <p className={cn("mt-1.5 text-xs font-medium", pnlClass(s.unrealized_pnl))}>
             {fmtPct(s.unrealized_pnl_pct)}
           </p>
+          {originalLine(originalTotals?.unrealized_pnl ?? 0)}
         </Card>
       </div>
 
@@ -176,12 +190,14 @@ export default function AccountDetail() {
           <p className={cn("tabular mt-2 text-lg font-semibold", pnlClass(s.realized_pnl))}>
             {fmtMoney(s.realized_pnl, currency)}
           </p>
+          {originalLine(originalTotals?.realized_pnl ?? 0)}
         </Card>
         <Card className="p-5">
           <p className="text-xs font-medium text-slate-500">股息 / 利息</p>
           <p className="tabular mt-2 text-lg font-semibold text-slate-800">
             {fmtMoney(s.income, currency)}
           </p>
+          {originalLine(originalTotals?.income ?? 0)}
         </Card>
       </div>
 
@@ -223,9 +239,15 @@ export default function AccountDetail() {
                     </td>
                     <td className="tabular px-3 py-3 text-right text-slate-600">
                       {fmtPrice(h.price)}
+                      <span className="ml-1 text-[10px] text-slate-400">{h.currency}</span>
                     </td>
                     <td className="tabular px-3 py-3 text-right font-medium text-slate-800">
                       {fmtMoney(h.market_value_base, currency)}
+                      {h.currency !== s.base_currency ? (
+                        <p className="mt-0.5 text-[11px] font-normal text-slate-400">
+                          原幣 {fmtMoney(h.market_value, h.currency, 2)}
+                        </p>
+                      ) : null}
                     </td>
                     <td className="tabular px-3 py-3 text-right">
                       <p className={cn("font-medium", pnlClass(h.unrealized_pnl_base))}>
@@ -234,6 +256,11 @@ export default function AccountDetail() {
                       <p className={cn("text-[11px]", pnlClass(h.unrealized_pnl_base))}>
                         {fmtPct(h.unrealized_pnl_pct)}
                       </p>
+                      {h.currency !== s.base_currency ? (
+                        <p className="mt-0.5 text-[11px] font-normal text-slate-400">
+                          原幣 {fmtMoney(h.unrealized_pnl, h.currency, 2)}
+                        </p>
+                      ) : null}
                     </td>
                     <td className="tabular px-5 py-3 text-right text-slate-500">
                       {fmtNumber(h.weight_pct, 1)}%

@@ -123,6 +123,42 @@ def test_multi_currency_fx_conversion(app):
         assert portfolio["total_value"] == pytest.approx((6_000 + 5_000) * 32)
         assert get_fx_rate("TWD", "USD", date(2024, 12, 31)) == pytest.approx(1 / 32)
 
+        usd_totals = portfolio["totals_by_currency"]["USD"]
+        assert usd_totals["securities_value"] == pytest.approx(6_000)
+        assert usd_totals["cash_value"] == pytest.approx(5_000)
+        assert usd_totals["total_value"] == pytest.approx(11_000)
+        assert usd_totals["unrealized_pnl"] == pytest.approx(1_000)
+
+
+def test_totals_by_currency_include_closed_positions(app):
+    with app.app_context():
+        account = Account(name="US", currency="USD")
+        instrument = Instrument(
+            symbol="VOO", name="VOO", asset_type="etf", currency="USD", market="US"
+        )
+        db.session.add_all([account, instrument])
+        db.session.add(FxRate(base_currency="USD", quote_currency="TWD", date=date(2024, 1, 1), rate=32))
+        db.session.commit()
+
+        db.session.add_all(
+            [
+                _txn(account, type="deposit", trade_date=date(2024, 1, 2), gross_amount=20_000, currency="USD"),
+                _txn(account, instrument, type="buy", trade_date=date(2024, 1, 3), quantity=10, price=500, gross_amount=5_000, currency="USD"),
+                _txn(account, instrument, type="sell", trade_date=date(2024, 6, 3), quantity=10, price=600, gross_amount=6_000, fee=20, currency="USD"),
+            ]
+        )
+        db.session.commit()
+
+        portfolio = build_portfolio(date(2024, 12, 31), "TWD", account.id)
+        usd_totals = portfolio["totals_by_currency"]["USD"]
+
+        assert portfolio["account_currency"] == "USD"
+        assert usd_totals["securities_value"] == pytest.approx(0)
+        assert usd_totals["cash_value"] == pytest.approx(20_980)
+        assert usd_totals["total_value"] == pytest.approx(20_980)
+        assert usd_totals["realized_pnl"] == pytest.approx(980)
+        assert portfolio["total_value"] == pytest.approx(20_980 * 32)
+
 
 def test_api_create_transaction_and_summary(app):
     client = app.test_client()
