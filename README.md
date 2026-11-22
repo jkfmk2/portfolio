@@ -7,7 +7,7 @@
 - 帳戶管理：證券戶、銀行戶、現金帳戶（各自帶幣別），可新增與編輯名稱、類型、幣別、券商、備註及啟用狀態
 - 標的主檔：股票 / ETF / 債券 / 現金；債券可記錄票息、到期日、面額、信用評等，並可編輯基本資料與債券／現金欄位
 - 交易流水帳：買入、賣出、股利、利息、存入、提出、手續費、稅費、轉入轉出、股票分割；利息直接填金額，不需選標的或資金帳戶，股利保留標的並填金額
-- 轉帳：交易頁「轉帳」一次建立同額的 `transfer_out` + `transfer_in` 兩筆，跨幣別可指定換匯後的轉入金額；兩筆連動編輯與刪除
+- 轉帳：交易頁「轉帳」一次建立同額的 `transfer_out` + `transfer_in` 兩筆，跨幣別可指定換匯後的轉入金額；編輯任一筆會同時帶出兩筆並可一起修改，刪除任一筆會同時刪除兩筆
 - 交易編輯：列表可直接修改任一筆交易，持倉與損益即時重算
 - 資金帳戶：一筆交易可指定不同的證券帳戶與資金帳戶（交割戶），現金流記在資金帳戶
 - 費用顯示：交易列表顯示成交金額、手續費、稅費與淨收付
@@ -113,7 +113,7 @@ cd backend
 - **淨收付**：買入為 `−(成交金額 + 手續費 + 稅費)`；賣出、股利、利息、存入為 `成交金額 − 手續費 − 稅費`；提出、轉出、手續費、稅費為 `−(成交金額 + 手續費 + 稅費)`。
 - **帳戶歸屬**：`account_id` 是證券／持倉帳戶；`cash_account_id` 是資金帳戶（交割戶），留空代表與證券帳戶相同。持倉記在證券帳戶，現金流記在資金帳戶。
 - **現金餘額**：各帳戶所有交易的現金流加總（買入扣款、賣出入帳、股息利息入帳、存提款），依帳戶與幣別分開累計。
-- **轉帳**：`POST /api/transactions/transfer` 在同一筆資料庫交易中建立轉出與轉入兩筆，失敗時兩筆都不會寫入。兩腿以 `transfer_group_id` 配對：修改任一筆的日期或備註會同步到另一筆，同幣別時金額也一起同步，跨幣別則各自保留轉入金額；刪除任一筆會同時刪除兩筆。同幣別時兩腿金額相同；跨幣別時須提供 `to_amount`（換匯後計入轉入帳戶的金額），不會自動套用匯率。轉出／轉入帳戶的幣別決定兩腿的記帳幣別。
+- **轉帳**：`POST /api/transactions/transfer` 在同一筆資料庫交易中建立轉出與轉入兩筆，失敗時兩筆都不會寫入。兩腿以 `transfer_group_id` 配對；前端編輯任一筆時會用 `?transfer_group_id=` 帶出兩腿，並呼叫 `PATCH /api/transactions/transfer/:group_id` 一次更新兩筆（兩邊帳戶、金額、日期與備註都可改）。舊的單筆 `PATCH /api/transactions/:id` 仍會同步日期與備註，同幣別時金額也一起同步，跨幣別則各自保留轉入金額；刪除任一筆會同時刪除兩筆。同幣別時兩腿金額相同；跨幣別時須提供 `to_amount`（換匯後計入轉入帳戶的金額），不會自動套用匯率。轉出／轉入帳戶的幣別決定兩腿的記帳幣別。
 - **已實現損益**：即使持倉已全部賣出仍會保留在總覽與帳戶詳情。
 - **市值** = 最新價格 × 數量；若該標的尚無價格，暫以平均成本估值並標記。
 - **匯率**：`1 單位 base_currency = rate 單位 quote_currency`；若無直接匯率，會自動用反向匯率倒數。
@@ -130,7 +130,8 @@ cd backend
 | PATCH/DELETE | `/api/instruments/:id` | 更新 / 刪除 |
 | GET/POST | `/api/transactions` | 交易列表（可篩選）/ 新增 |
 | POST | `/api/transactions/transfer` | 一次建立轉出＋轉入兩筆（原子操作） |
-| PATCH/DELETE | `/api/transactions/:id` | 更新 / 刪除 |
+| PATCH | `/api/transactions/transfer/:group_id` | 一次更新整個轉帳群的兩筆 |
+| PATCH/DELETE | `/api/transactions/:id` | 更新 / 刪除（轉帳仍會連動） |
 | GET | `/api/portfolio/summary` | 總資產、持倉、配置、現金、損益 |
 | GET | `/api/portfolio/holdings` | 僅持倉與現金 |
 | GET | `/api/reports/income` | 期間已實現損益與股息／利息報表 |
@@ -142,7 +143,7 @@ cd backend
 
 `/api/portfolio/summary` 支援 `?date=YYYY-MM-DD` 回溯指定日期、`?base=USD` 切換計價幣別、`?account_id=1` 只看單一帳戶。交易列表的 `?account_id=1` 會同時比對證券帳戶與資金帳戶；另有 `?cash_account_id=1` 只看資金帳戶。
 
-`/api/transactions/transfer` 接受 `{ "from_account_id": 1, "to_account_id": 2, "trade_date": "YYYY-MM-DD", "amount": 1000, "to_amount": 30000, "note": "選填" }`；`amount` 必須大於 0，兩帳戶不可相同。同幣別時可省略 `to_amount`；不同幣別時必填，否則回 `to_amount_required`。成功回傳 `{ "transactions": [轉出, 轉入] }`。
+`/api/transactions/transfer` 接受 `{ "from_account_id": 1, "to_account_id": 2, "trade_date": "YYYY-MM-DD", "amount": 1000, "to_amount": 30000, "note": "選填" }`；`amount` 必須大於 0，兩帳戶不可相同。同幣別時可省略 `to_amount`；不同幣別時必填，否則回 `to_amount_required`。成功回傳 `{ "transactions": [轉出, 轉入] }`。`PATCH /api/transactions/transfer/:group_id` 接受相同欄位並一次更新兩筆；群組不存在回 `transfer_group_not_found`。交易列表可用 `?transfer_group_id=<group_id>` 取出整個轉帳群。
 
 `/api/reports/income` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（預設今年 1/1～今天）、`?base=USD` 與 `?account_id=1`；`from > to` 或日期格式錯誤會回 400。回傳 `totals`、逐月 `buckets`、`realized`（已實現損益明細）與 `income`（股息／利息明細），以及缺匯率等 `warnings`。
 

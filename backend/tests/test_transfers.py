@@ -301,3 +301,133 @@ def test_delete_standalone_transaction_leaves_transfer_pair(app):
     assert client.delete(f"/api/transactions/{deposit_id}").status_code == 204
     with app.app_context():
         assert Transaction.query.count() == 2
+
+
+def _update_transfer(client, group_id, overrides=None):
+    body = dict(
+        from_account_id=1,
+        to_account_id=2,
+        trade_date="2024-04-10",
+        amount=20_000,
+    )
+    body.update(overrides or {})
+    return client.patch(f"/api/transactions/transfer/{group_id}", json=body)
+
+
+def test_group_patch_updates_both_legs_same_currency(app):
+    bank_id, broker_id = _accounts(app)
+    client = app.test_client()
+    out_leg, in_leg = _transfer(client, {"note": "原備註"}).get_json()["transactions"]
+
+    response = _update_transfer(
+        client,
+        out_leg["transfer_group_id"],
+        {
+            "from_account_id": bank_id,
+            "to_account_id": broker_id,
+            "trade_date": "2024-04-10",
+            "amount": 25_000,
+            "note": "一起改",
+        },
+    )
+
+    assert response.status_code == 200
+    updated_out, updated_in = response.get_json()["transactions"]
+    for leg, expected_type, expected_account, cash_flow in (
+        (updated_out, "transfer_out", bank_id, -25_000),
+        (updated_in, "transfer_in", broker_id, 25_000),
+    ):
+        assert leg["id"] in (out_leg["id"], in_leg["id"])
+        assert leg["type"] == expected_type
+        assert leg["account_id"] == expected_account
+        assert leg["trade_date"] == "2024-04-10"
+        assert leg["gross_amount"] == pytest.approx(25_000)
+        assert leg["cash_flow"] == pytest.approx(cash_flow)
+        assert leg["note"] == "一起改"
+        assert leg["currency"] == "TWD"
+
+    portfolio = build_portfolio(date(2024, 4, 10), "TWD")
+    cash = {row["account_id"]: row["amount"] for row in portfolio["cash_positions"]}
+    assert cash[bank_id] == pytest.approx(-25_000)
+    assert cash[broker_id] == pytest.approx(25_000)
+
+
+def test_group_patch_updates_both_amounts_cross_currency(app):
+    bank_id, broker_id = _accounts(app, bank_currency="TWD", broker_currency="USD")
+    client = app.test_client()
+    out_leg, in_leg = _transfer(
+        client, {"from_account_id": bank_id, "to_account_id": broker_id, "amount": 32_000, "to_amount": 1_000}
+    ).get_json()["transactions"]
+
+    response = _update_transfer(
+        client,
+        in_leg["transfer_group_id"],
+        {
+            "from_account_id": bank_id,
+            "to_account_id": broker_id,
+            "amount": 33_000,
+            "to_amount": 1_050,
+        },
+    )
+
+    assert response.status_code == 200
+    updated_out, updated_in = response.get_json()["transactions"]
+    assert updated_out["id"] == out_leg["id"]
+    assert updated_in["id"] == in_leg["id"]
+    assert updated_out["gross_amount"] == pytest.approx(33_000)
+    assert updated_out["currency"] == "TWD"
+    assert updated_in["gross_amount"] == pytest.approx(1_050)
+    assert updated_in["currency"] == "USD"
+
+    missing_to_amount = _update_transfer(
+        client,
+        in_leg["transfer_group_id"],
+        {"from_account_id": bank_id, "to_account_id": broker_id, "amount": 34_000},
+    )
+    assert missing_to_amount.status_code == 400
+    assert missing_to_amount.get_json()["error"] == "to_amount_required"
+
+    unchanged = client.get(f"/api/transactions/{out_leg['id']}").get_json()
+    assert unchanged["gross_amount"] == pytest.approx(33_000)
+
+
+def test_group_patch_rejects_invalid_payloads_and_missing_group(app):
+    bank_id, broker_id = _accounts(app, bank_currency="TWD", broker_currency="USD")
+    client = app.test_client()
+    out_leg, in_leg = _transfer(
+        client, {"from_account_id": bank_id, "to_account_id": broker_id, "amount": 32_000, "to_amount": 1_000}
+    ).get_json()["transactions"]
+    group_id = out_leg["transfer_group_id"]
+
+    cases = [
+        ({"from_account_id": bank_id, "to_account_id": bank_id, "amount": 20_000}, 400, "same_account"),
+        ({"from_account_id": 9999, "to_account_id": broker_id, "amount": 20_000}, 404, "account_not_found"),
+        ({"from_account_id": bank_id, "to_account_id": broker_id, "amount": 0}, 400, "validation_error"),
+    ]
+    for overrides, status, error_code in cases:
+        response = _update_transfer(client, group_id, overrides)
+        assert response.status_code == status, overrides
+        assert response.get_json()["error"] == error_code
+
+    missing = _update_transfer(client, "not-a-group", {"amount": 20_000})
+    assert missing.status_code == 404
+    assert missing.get_json()["error"] == "transfer_group_not_found"
+
+    with app.app_context():
+        assert Transaction.query.count() == 2
+    assert client.get(f"/api/transactions/{in_leg['id']}").get_json()["gross_amount"] == pytest.approx(1_000)
+
+
+def test_list_transactions_can_filter_by_transfer_group(app):
+    _accounts(app)
+    client = app.test_client()
+    out_leg, in_leg = _transfer(client).get_json()["transactions"]
+    group_id = out_leg["transfer_group_id"]
+
+    response = client.get(f"/api/transactions?transfer_group_id={group_id}")
+
+    assert response.status_code == 200
+    body = response.get_json()
+    assert body["total"] == 2
+    assert {item["id"] for item in body["items"]} == {out_leg["id"], in_leg["id"]}
+

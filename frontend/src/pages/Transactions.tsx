@@ -2,7 +2,13 @@ import { useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeftRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { deleteTransaction, type Transaction } from "../lib/api";
-import { useAccounts, useInstruments, useMeta, useTransactions } from "../lib/hooks";
+import {
+  useAccounts,
+  useInstruments,
+  useMeta,
+  useTransactions,
+  useTransferGroup,
+} from "../lib/hooks";
 import { fmtDate, fmtMoney, fmtPrice, fmtQty } from "../lib/format";
 import TransactionForm from "../components/TransactionForm";
 import {
@@ -46,6 +52,17 @@ export default function Transactions() {
     type: type || undefined,
     limit: 300,
   });
+  const {
+    data: transferGroup,
+    isLoading: transferGroupLoading,
+    error: transferGroupError,
+  } = useTransferGroup(editing?.transfer_group_id ?? undefined);
+
+  const transferOut = transferGroup?.items.find((item) => item.type === "transfer_out");
+  const transferIn = transferGroup?.items.find((item) => item.type === "transfer_in");
+  const waitingForTransferLegs = Boolean(
+    editing?.transfer_group_id && (transferGroupLoading || !transferOut || !transferIn),
+  );
 
   const queryClient = useQueryClient();
   const remove = useMutation({
@@ -298,7 +315,15 @@ export default function Transactions() {
 
       <Modal
         open={open}
-        title={editing ? `編輯交易 #${editing.id}` : transferMode ? "新增轉帳" : "新增交易"}
+        title={
+          editing
+            ? editing.transfer_group_id
+              ? "編輯轉帳（轉出與轉入）"
+              : `編輯交易 #${editing.id}`
+            : transferMode
+              ? "新增轉帳"
+              : "新增交易"
+        }
         onClose={() => {
           setOpen(false);
           setEditing(null);
@@ -306,7 +331,11 @@ export default function Transactions() {
         }}
         width="max-w-lg"
       >
-        {accounts && instruments && meta ? (
+        {transferGroupError ? (
+          <div className="p-4">
+            <ErrorBanner message={String(transferGroupError.message)} />
+          </div>
+        ) : accounts && instruments && meta && !waitingForTransferLegs ? (
           <TransactionForm
             key={editing?.id ?? (transferMode ? "transfer" : "new")}
             accounts={accounts}
@@ -314,6 +343,8 @@ export default function Transactions() {
             meta={meta}
             initial={editing ?? undefined}
             initialType={transferMode ? "transfer" : undefined}
+            transferOut={transferOut}
+            transferIn={transferIn}
             onDone={() => {
               setOpen(false);
               setEditing(null);
@@ -325,6 +356,8 @@ export default function Transactions() {
               setTransferMode(false);
             }}
           />
+        ) : waitingForTransferLegs || !accounts || !instruments || !meta ? (
+          <Loading />
         ) : null}
       </Modal>
     </div>

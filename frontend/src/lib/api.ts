@@ -411,6 +411,7 @@ export interface TransactionFilters {
   cash_account_id?: number;
   instrument_id?: number;
   type?: string;
+  transfer_group_id?: string;
   start?: string;
   end?: string;
   limit?: number;
@@ -444,6 +445,12 @@ export interface TransferInput {
 
 export const createTransfer = (body: TransferInput) =>
   request<{ transactions: Transaction[] }>("/transactions/transfer", json("POST", body));
+
+export const updateTransfer = (groupId: string, body: TransferInput) =>
+  request<{ transactions: Transaction[] }>(
+    `/transactions/transfer/${groupId}`,
+    json("PATCH", body),
+  );
 
 /* portfolio */
 export const getSummary = (date?: string, base?: string, accountId?: number) => {

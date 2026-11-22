@@ -25,6 +25,40 @@ def _paired_legs(txn: Transaction) -> list[Transaction] | None:
     ).all()
 
 
+def _resolve_transfer(payload):
+    """Validate a transfer payload; return (source, target, credited amount)."""
+    source = db.session.get(Account, payload.from_account_id)
+    target = db.session.get(Account, payload.to_account_id)
+    if not source or not target:
+        return None, error("account_not_found", 404)
+    if source.id == target.id:
+        return None, error("same_account", 400)
+    if source.currency != target.currency and payload.to_amount is None:
+        return None, error("to_amount_required", 400)
+    amount_in = payload.to_amount if payload.to_amount is not None else payload.amount
+    return (source, target, amount_in), None
+
+
+def _write_transfer_legs(out_leg, in_leg, source, target, payload, amount_in) -> None:
+    """Write the shared transfer values onto both legs."""
+    for leg, account, gross in (
+        (out_leg, source, payload.amount),
+        (in_leg, target, amount_in),
+    ):
+        leg.account_id = account.id
+        leg.type = "transfer_out" if leg is out_leg else "transfer_in"
+        leg.trade_date = payload.trade_date
+        leg.gross_amount = gross
+        leg.currency = account.currency
+        leg.note = payload.note
+        leg.instrument_id = None
+        leg.cash_account_id = None
+        leg.quantity = 0
+        leg.price = 0
+        leg.fee = 0
+        leg.tax = 0
+
+
 def _update_transfer_leg(txn: Transaction, legs: list[Transaction], changes: dict):
     """Edit one transfer leg while keeping its sibling consistent."""
     sibling = next((leg for leg in legs if leg.id != txn.id), None)
@@ -100,6 +134,9 @@ def list_transactions():
     instrument_id = request.args.get("instrument_id", type=int)
     if instrument_id:
         query = query.filter(Transaction.instrument_id == instrument_id)
+    transfer_group_id = request.args.get("transfer_group_id")
+    if transfer_group_id:
+        query = query.filter(Transaction.transfer_group_id == transfer_group_id)
     txn_type = request.args.get("type")
     if txn_type:
         query = query.filter(Transaction.type == txn_type)
@@ -181,43 +218,44 @@ def create_transfer():
     if err:
         return err
 
-    source = db.session.get(Account, payload.from_account_id)
-    target = db.session.get(Account, payload.to_account_id)
-    if not source or not target:
-        return error("account_not_found", 404)
-    if source.id == target.id:
-        return error("same_account", 400)
+    resolved, err = _resolve_transfer(payload)
+    if err:
+        return err
+    source, target, amount_in = resolved
 
-    # A transfer does not perform FX by itself. Cross-currency moves need the
-    # credited amount supplied explicitly (recorded as an FX conversion).
-    if source.currency != target.currency and payload.to_amount is None:
-        return error("to_amount_required", 400)
-
-    amount_in = payload.to_amount if payload.to_amount is not None else payload.amount
     group_id = str(uuid.uuid4())
-    legs = [
-        Transaction(
-            account_id=source.id,
-            type="transfer_out",
-            trade_date=payload.trade_date,
-            gross_amount=payload.amount,
-            currency=source.currency,
-            note=payload.note,
-            transfer_group_id=group_id,
-        ),
-        Transaction(
-            account_id=target.id,
-            type="transfer_in",
-            trade_date=payload.trade_date,
-            gross_amount=amount_in,
-            currency=target.currency,
-            note=payload.note,
-            transfer_group_id=group_id,
-        ),
-    ]
-    db.session.add_all(legs)
+    out_leg = Transaction(transfer_group_id=group_id)
+    in_leg = Transaction(transfer_group_id=group_id)
+    _write_transfer_legs(out_leg, in_leg, source, target, payload, amount_in)
+    db.session.add_all([out_leg, in_leg])
     db.session.commit()
-    return jsonify({"transactions": [leg.to_dict() for leg in legs]}), 201
+    return jsonify({"transactions": [out_leg.to_dict(), in_leg.to_dict()]}), 201
+
+
+@bp.patch("/transfer/<group_id>")
+def update_transfer(group_id: str):
+    """Edit both legs of a transfer group as one atomic operation."""
+    legs = (
+        Transaction.query.filter(Transaction.transfer_group_id == group_id)
+        .order_by(Transaction.type.asc())
+        .all()
+    )
+    if len(legs) != 2 or {leg.type for leg in legs} != {"transfer_in", "transfer_out"}:
+        return error("transfer_group_not_found", 404)
+
+    payload, err = parse(TransferIn, get_json())
+    if err:
+        return err
+    resolved, err = _resolve_transfer(payload)
+    if err:
+        return err
+    source, target, amount_in = resolved
+
+    out_leg = next(leg for leg in legs if leg.type == "transfer_out")
+    in_leg = next(leg for leg in legs if leg.type == "transfer_in")
+    _write_transfer_legs(out_leg, in_leg, source, target, payload, amount_in)
+    db.session.commit()
+    return jsonify({"transactions": [out_leg.to_dict(), in_leg.to_dict()]})
 
 
 @bp.get("/<int:txn_id>")

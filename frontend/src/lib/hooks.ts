@@ -29,6 +29,14 @@ export function useTransactions(filters: TransactionFilters = {}) {
   });
 }
 
+export function useTransferGroup(groupId?: string) {
+  return useQuery({
+    queryKey: ["transactions", "transfer-group", groupId ?? "none"],
+    queryFn: () => listTransactions({ transfer_group_id: groupId, limit: 10 }),
+    enabled: Boolean(groupId),
+  });
+}
+
 export function useSummary(date?: string, base?: string, accountId?: number) {
   return useQuery({
     queryKey: ["summary", date ?? "today", base ?? "default", accountId ?? "all"],

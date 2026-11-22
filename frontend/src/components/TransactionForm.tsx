@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   createTransaction,
   createTransfer,
+  updateTransfer,
   updateTransaction,
   type Account,
   type Instrument,
@@ -40,6 +41,8 @@ export default function TransactionForm({
   meta,
   initial,
   initialType,
+  transferOut,
+  transferIn,
   onDone,
   onCancel,
 }: {
@@ -48,36 +51,49 @@ export default function TransactionForm({
   meta: Meta;
   initial?: Transaction;
   initialType?: FormType;
+  transferOut?: Transaction;
+  transferIn?: Transaction;
   onDone: () => void;
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [type, setType] = useState<FormType>(initial?.type ?? initialType ?? "buy");
+  const pairedTransfer = Boolean(transferOut && transferIn && transferOut.transfer_group_id);
+  const formInitial = pairedTransfer ? transferOut : initial;
+  const transferGroupId = transferOut?.transfer_group_id ?? initial?.transfer_group_id;
+  const [type, setType] = useState<FormType>(
+    pairedTransfer ? TRANSFER_TYPE : (initial?.type ?? initialType ?? "buy"),
+  );
   const [accountId, setAccountId] = useState(
-    String(initial?.account_id ?? accounts[0]?.id ?? ""),
+    String(formInitial?.account_id ?? accounts[0]?.id ?? ""),
   );
   const [toAccountId, setToAccountId] = useState(
-    String(accounts.find((a) => a.id !== (initial?.account_id ?? accounts[0]?.id))?.id ?? ""),
+    pairedTransfer
+      ? String(transferIn?.account_id ?? "")
+      : String(accounts.find((a) => a.id !== (formInitial?.account_id ?? accounts[0]?.id))?.id ?? ""),
   );
   const [cashAccountId, setCashAccountId] = useState(
-    initial?.cash_account_id ? String(initial.cash_account_id) : "",
+    formInitial?.cash_account_id ? String(formInitial.cash_account_id) : "",
   );
   const [instrumentId, setInstrumentId] = useState(
-    initial?.instrument_id ? String(initial.instrument_id) : "",
+    formInitial?.instrument_id ? String(formInitial.instrument_id) : "",
   );
-  const [tradeDate, setTradeDate] = useState(initial?.trade_date?.slice(0, 10) ?? todayISO());
-  const [quantity, setQuantity] = useState(initial?.quantity ? String(initial.quantity) : "");
-  const [price, setPrice] = useState(initial?.price ? String(initial.price) : "");
+  const [tradeDate, setTradeDate] = useState(formInitial?.trade_date?.slice(0, 10) ?? todayISO());
+  const [quantity, setQuantity] = useState(formInitial?.quantity ? String(formInitial.quantity) : "");
+  const [price, setPrice] = useState(formInitial?.price ? String(formInitial.price) : "");
   const [amount, setAmount] = useState(
-    initial && NEEDS_AMOUNT.has(initial.type) && initial.gross_amount
-      ? String(initial.gross_amount)
+    formInitial && NEEDS_AMOUNT.has(formInitial.type) && formInitial.gross_amount
+      ? String(formInitial.gross_amount)
       : "",
   );
-  const [fee, setFee] = useState(initial?.fee ? String(initial.fee) : "");
-  const [tax, setTax] = useState(initial?.tax ? String(initial.tax) : "");
-  const [toAmount, setToAmount] = useState("");
-  const [currency, setCurrency] = useState(initial?.currency ?? "TWD");
-  const [note, setNote] = useState(initial?.note ?? "");
+  const [fee, setFee] = useState(formInitial?.fee ? String(formInitial.fee) : "");
+  const [tax, setTax] = useState(formInitial?.tax ? String(formInitial.tax) : "");
+  const [toAmount, setToAmount] = useState(
+    pairedTransfer && transferOut?.currency !== transferIn?.currency
+      ? String(transferIn?.gross_amount ?? "")
+      : "",
+  );
+  const [currency, setCurrency] = useState(formInitial?.currency ?? "TWD");
+  const [note, setNote] = useState(formInitial?.note ?? "");
   const [formError, setFormError] = useState("");
 
   const account = useMemo(
@@ -105,7 +121,7 @@ export default function TransactionForm({
   const showFunding = USES_FUNDING.has(type);
   const showFees =
     type !== "split" && !isTransfer && type !== "transfer_in" && type !== "transfer_out";
-  const isPairedTransfer = Boolean(initial?.transfer_group_id);
+  const isPairedTransfer = pairedTransfer || Boolean(initial?.transfer_group_id);
 
   useEffect(() => {
     if (showInstrument && instrument) setCurrency(instrument.currency);
@@ -118,7 +134,11 @@ export default function TransactionForm({
     SubmitPayload
   >({
     mutationFn: (payload: SubmitPayload) => {
-      if (payload.kind === "transfer") return createTransfer(payload.body);
+      if (payload.kind === "transfer") {
+        return transferGroupId
+          ? updateTransfer(transferGroupId, payload.body)
+          : createTransfer(payload.body);
+      }
       return initial
         ? updateTransaction(initial.id, payload.body)
         : createTransaction(payload.body);
@@ -219,7 +239,9 @@ export default function TransactionForm({
             disabled={isPairedTransfer}
             onChange={(e) => setType(e.target.value as FormType)}
           >
-            {!initial ? <option value={TRANSFER_TYPE}>轉帳（自動建立兩筆）</option> : null}
+            {!initial || isTransfer ? (
+              <option value={TRANSFER_TYPE}>轉帳（自動建立兩筆）</option>
+            ) : null}
             {meta.transaction_types.map((t) => (
               <option key={t.value} value={t.value}>
                 {t.label}
@@ -240,15 +262,28 @@ export default function TransactionForm({
 
       {isPairedTransfer ? (
         <div className="rounded-xl bg-amber-50 px-4 py-3 text-xs text-amber-700">
-          <p className="font-medium">這筆是轉帳的一部分，修改會同步到配對的另一筆。</p>
+          <p className="font-medium">
+            {pairedTransfer
+              ? "已同時帶出轉出與轉入兩筆，可一次修改並一起儲存。"
+              : "這筆是轉帳的一部分，修改會同步到配對的另一筆。"}
+          </p>
           <p className="mt-1">
-            日期與備註一定同步；同幣別轉帳連金額一起同步，跨幣別則各自保留轉入金額。刪除時兩筆會一起刪除。
+            {pairedTransfer
+              ? "兩邊帳戶、金額、日期與備註都在同一張表單；儲存後兩筆會一起更新。"
+              : "日期與備註一定同步；同幣別轉帳連金額一起同步，跨幣別則各自保留轉入金額。刪除時兩筆會一起刪除。"}
           </p>
         </div>
       ) : null}
 
       {isTransfer ? (
-        <Field label="轉入帳戶" hint="兩筆交易會使用同一天與同一份備註。">
+        <Field
+          label="轉入帳戶"
+          hint={
+            pairedTransfer
+              ? "兩筆帳戶與金額都可在此修改。"
+              : "兩筆交易會使用同一天與同一份備註。"
+          }
+        >
           <Select value={toAccountId} onChange={(e) => setToAccountId(e.target.value)}>
             <option value="">— 選擇帳戶 —</option>
             {accounts
@@ -372,7 +407,11 @@ export default function TransactionForm({
 
       {isTransfer ? (
         <div className="rounded-xl bg-slate-50 px-4 py-3 text-xs text-slate-500">
-          <p className="font-medium text-slate-700">會同時建立「轉出」與「轉入」兩筆交易。</p>
+          <p className="font-medium text-slate-700">
+            {pairedTransfer
+              ? "儲存後會同時更新「轉出」與「轉入」兩筆交易。"
+              : "會同時建立「轉出」與「轉入」兩筆交易。"}
+          </p>
           <p className="mt-1">
             轉帳屬帳戶間資金調度，不計入 IRR 外部現金流；單筆轉出或轉入請勿分開新增。
           </p>
