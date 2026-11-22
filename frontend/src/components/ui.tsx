@@ -14,14 +14,19 @@ export const cn = (...args: Parameters<typeof clsx>) => clsx(...args);
 export function Card({
   children,
   className,
+  tone = "default",
 }: {
   children: ReactNode;
   className?: string;
+  tone?: "default" | "accent";
 }) {
   return (
     <div
       className={cn(
-        "rounded-2xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]",
+        "rounded-2xl border shadow-[0_1px_2px_rgba(15,23,42,0.04)]",
+        tone === "accent"
+          ? "border-indigo-200 bg-indigo-50 ring-1 ring-indigo-100"
+          : "border-slate-200/80 bg-white",
         className,
       )}
     >
