@@ -161,7 +161,7 @@ cd backend
 
 - 只處理 `is_active` 的股票與 ETF；債券、現金與停用標的會跳過。
 - 台股上市用 [TWSE OpenAPI](https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL)，上櫃用 [TPEx OpenAPI](https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes)；查不到時會再用 Yahoo Finance 的 `.TW` / `.TWO` 代碼嘗試。
-- 其他市場用 Yahoo Finance chart endpoint（非官方來源，可能失效）。
+- 其他市場用 Yahoo Finance chart endpoint（非官方來源，可能失效）；倫敦交易所（`exchange = LSE` / `LSE1`）會自動改用 `.L` 代码。
 - 匯率用 [Frankfurter](https://frankfurter.dev/) v2，以 `USD` 為基礎抓取使用中的幣別；`TWD → USD` 由反向匯率換算。
 - 只抓最近交易日，不補歷史。同日期資料一律覆蓋，`source` 會改成實際來源；原本手動輸入的值也會被覆蓋。
 - 單一來源失敗時，其他來源仍會更新，錯誤會顯示在更新結果中。

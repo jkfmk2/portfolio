@@ -25,6 +25,7 @@ FRANKFURTER_RATES_URL = (
 FETCH_TIMEOUT = 15
 USER_AGENT = "Mozilla/5.0 (compatible; portfolio-tracker/1.0)"
 PRICE_ASSET_TYPES = ("stock", "etf")
+LSE_EXCHANGES = {"LSE", "LSE1", "LONDON", "XLON", "L"}
 
 Fetcher = Callable[[str], Any]
 PriceQuote = tuple[date, Decimal]
@@ -95,6 +96,16 @@ def _prefers_tpex(instrument: Instrument) -> bool:
     return exchange in {"TPEX", "TWO", "OTC"} or "TPEX" in exchange
 
 
+def _yahoo_symbol(instrument: Instrument) -> str:
+    symbol = instrument.symbol.strip().upper()
+    exchange = (instrument.exchange or "").upper()
+    market = (instrument.market or "").upper()
+    is_lse = exchange in LSE_EXCHANGES or market in {"LSE", "LONDON", "UK"}
+    if is_lse and not symbol.endswith(".L"):
+        return f"{symbol}.L"
+    return symbol
+
+
 def fetch_twse_prices(fetch: Fetcher | None = None) -> dict[str, PriceQuote]:
     rows = _fetcher(fetch)(TWSE_URL) or []
     prices: dict[str, PriceQuote] = {}
@@ -135,7 +146,7 @@ def fetch_yahoo_price(symbol: str, fetch: Fetcher | None = None) -> PriceQuote |
     timestamps = result.get("timestamp") or []
     indicators = result.get("indicators") or {}
     quotes = indicators.get("quote") or []
-    closes = quotes[0].get("close") if quotes and isinstance(quotes[0], dict) else []
+    closes = (quotes[0].get("close") or []) if quotes and isinstance(quotes[0], dict) else []
 
     for timestamp, raw_close in reversed(list(zip(timestamps, closes))):
         close = _to_decimal(raw_close)
@@ -314,7 +325,7 @@ def update_market_data(fetch: Fetcher | None = None) -> dict[str, Any]:
                     selected = ("yahoo", *yahoo_quote)
         else:
             try:
-                yahoo_quote = fetch_yahoo_price(symbol, fetcher)
+                yahoo_quote = fetch_yahoo_price(_yahoo_symbol(instrument), fetcher)
             except Exception as exc:  # noqa: BLE001
                 result["errors"].append(f"{symbol}: {exc}")
                 yahoo_quote = None
