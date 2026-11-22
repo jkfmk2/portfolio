@@ -6,6 +6,7 @@ import {
   PiggyBank,
   TrendingUp,
   TriangleAlert,
+  Wallet,
 } from "lucide-react";
 import { useAccounts, useMeta, useSummary, useTransactions } from "../lib/hooks";
 import {
@@ -119,7 +120,7 @@ export default function AccountDetail() {
         </div>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         <Card className="p-5">
           <div className="flex items-start justify-between gap-3">
             <p className="text-xs font-medium text-slate-500">帳戶總值</p>
@@ -144,8 +145,21 @@ export default function AccountDetail() {
           <p className="tabular mt-3 text-2xl font-bold tracking-tight text-slate-900">
             {fmtMoney(s.securities_value, currency)}
           </p>
-          <p className="mt-1.5 text-xs text-slate-500">成本 {fmtMoney(s.cost_basis, currency)}</p>
+          <p className="mt-1.5 text-xs text-slate-500">{s.holdings.length} 檔持倉</p>
           {originalLine(originalTotals?.securities_value ?? 0)}
+        </Card>
+
+        <Card className="p-5">
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-xs font-medium text-slate-500">持倉成本</p>
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-slate-100 text-slate-500">
+              <Wallet size={16} />
+            </span>
+          </div>
+          <p className="tabular mt-3 text-2xl font-bold tracking-tight text-slate-900">
+            {fmtMoney(s.cost_basis, currency)}
+          </p>
+          {originalLine(originalTotals?.cost_basis ?? 0)}
         </Card>
 
         <Card className="p-5">
@@ -207,62 +221,86 @@ export default function AccountDetail() {
           <EmptyState title="此帳戶尚無持倉" description="買入交易若掛在此帳戶，會顯示在這裡。" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] text-sm">
+            <table className="w-full table-fixed text-xs">
+              <colgroup>
+                <col className="w-[16%]" />
+                <col className="w-[8%]" />
+                <col className="w-[9%]" />
+                <col className="w-[10%]" />
+                <col className="w-[10%]" />
+                <col className="w-[12%]" />
+                <col className="w-[12%]" />
+                <col className="w-[14%]" />
+                <col className="w-[9%]" />
+              </colgroup>
               <thead>
                 <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
-                  <th className="px-5 py-2.5 font-medium">標的</th>
-                  <th className="px-3 py-2.5 font-medium">類型</th>
-                  <th className="px-3 py-2.5 text-right font-medium">數量</th>
-                  <th className="px-3 py-2.5 text-right font-medium">均價</th>
-                  <th className="px-3 py-2.5 text-right font-medium">現價</th>
-                  <th className="px-3 py-2.5 text-right font-medium">市值</th>
-                  <th className="px-3 py-2.5 text-right font-medium">未實現損益</th>
-                  <th className="px-5 py-2.5 text-right font-medium">比重</th>
+                  <th className="px-2 py-2.5 font-medium sm:px-3">標的</th>
+                  <th className="px-2 py-2.5 font-medium sm:px-3">類型</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">數量</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">均價</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">現價</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">成本</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">市值</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">未實現損益</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">比重</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {s.holdings.map((h) => (
                   <tr key={`${h.account_id}-${h.instrument_id}`} className="hover:bg-slate-50/60">
-                    <td className="px-5 py-3">
-                      <p className="font-semibold text-slate-800">{h.symbol}</p>
-                      <p className="mt-0.5 text-xs text-slate-400">{h.name || "—"}</p>
+                    <td className="px-2 py-3 sm:px-3">
+                      <p className="truncate font-semibold text-slate-800" title={h.symbol}>
+                        {h.symbol}
+                      </p>
+                      <p className="mt-0.5 truncate text-[11px] text-slate-400" title={h.name}>
+                        {h.name || "—"}
+                      </p>
                     </td>
-                    <td className="px-3 py-3">
+                    <td className="px-2 py-3 sm:px-3">
                       <Badge tone={h.asset_type}>{h.asset_label}</Badge>
                     </td>
-                    <td className="tabular px-3 py-3 text-right text-slate-700">
+                    <td className="tabular px-2 py-3 text-right text-slate-700 sm:px-3">
                       {fmtQty(h.quantity)}
                     </td>
-                    <td className="tabular px-3 py-3 text-right text-slate-600">
+                    <td className="tabular px-2 py-3 text-right text-slate-600 sm:px-3">
                       {fmtPrice(h.avg_cost)}
                       <span className="ml-1 text-[10px] text-slate-400">{h.currency}</span>
                     </td>
-                    <td className="tabular px-3 py-3 text-right text-slate-600">
+                    <td className="tabular px-2 py-3 text-right text-slate-600 sm:px-3">
                       {fmtPrice(h.price)}
                       <span className="ml-1 text-[10px] text-slate-400">{h.currency}</span>
                     </td>
-                    <td className="tabular px-3 py-3 text-right font-medium text-slate-800">
-                      {fmtMoney(h.market_value_base, currency)}
+                    <td className="tabular px-2 py-3 text-right text-slate-700 sm:px-3">
+                      <p>{fmtMoney(h.cost_basis_base, currency)}</p>
                       {h.currency !== s.base_currency ? (
-                        <p className="mt-0.5 text-[11px] font-normal text-slate-400">
+                        <p className="mt-0.5 text-[10px] font-normal text-slate-400">
+                          原幣 {fmtMoney(h.cost_basis, h.currency, 2)}
+                        </p>
+                      ) : null}
+                    </td>
+                    <td className="tabular px-2 py-3 text-right font-medium text-slate-800 sm:px-3">
+                      <p>{fmtMoney(h.market_value_base, currency)}</p>
+                      {h.currency !== s.base_currency ? (
+                        <p className="mt-0.5 text-[10px] font-normal text-slate-400">
                           原幣 {fmtMoney(h.market_value, h.currency, 2)}
                         </p>
                       ) : null}
                     </td>
-                    <td className="tabular px-3 py-3 text-right">
+                    <td className="tabular px-2 py-3 text-right sm:px-3">
                       <p className={cn("font-medium", pnlClass(h.unrealized_pnl_base))}>
                         {fmtMoney(h.unrealized_pnl_base, currency)}
                       </p>
-                      <p className={cn("text-[11px]", pnlClass(h.unrealized_pnl_base))}>
+                      <p className={cn("text-[10px]", pnlClass(h.unrealized_pnl_base))}>
                         {fmtPct(h.unrealized_pnl_pct)}
                       </p>
                       {h.currency !== s.base_currency ? (
-                        <p className="mt-0.5 text-[11px] font-normal text-slate-400">
+                        <p className="mt-0.5 text-[10px] font-normal text-slate-400">
                           原幣 {fmtMoney(h.unrealized_pnl, h.currency, 2)}
                         </p>
                       ) : null}
                     </td>
-                    <td className="tabular px-5 py-3 text-right text-slate-500">
+                    <td className="tabular px-2 py-3 text-right text-slate-500 sm:px-3">
                       {fmtNumber(h.weight_pct, 1)}%
                     </td>
                   </tr>
@@ -279,26 +317,32 @@ export default function AccountDetail() {
           <EmptyState title="此帳戶尚無現金餘額" description="存入現金或作為資金帳戶後會顯示在這裡。" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm">
+            <table className="w-full table-fixed text-xs">
+              <colgroup>
+                <col className="w-[20%]" />
+                <col className="w-[28%]" />
+                <col className="w-[32%]" />
+                <col className="w-[20%]" />
+              </colgroup>
               <thead>
                 <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
-                  <th className="px-5 py-2.5 font-medium">幣別</th>
-                  <th className="px-3 py-2.5 text-right font-medium">金額</th>
-                  <th className="px-3 py-2.5 text-right font-medium">換算</th>
-                  <th className="px-5 py-2.5 text-right font-medium">比重</th>
+                  <th className="px-2 py-2.5 font-medium sm:px-3">幣別</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">金額</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">換算</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">比重</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {s.cash_positions.map((p, index) => (
                   <tr key={`${p.account_id}-${p.currency}-${index}`} className="hover:bg-slate-50/60">
-                    <td className="px-5 py-3 text-slate-500">{p.currency}</td>
-                    <td className="tabular px-3 py-3 text-right text-slate-700">
+                    <td className="px-2 py-3 text-slate-500 sm:px-3">{p.currency}</td>
+                    <td className="tabular px-2 py-3 text-right text-slate-700 sm:px-3">
                       {fmtMoney(p.amount, p.currency, 2)}
                     </td>
-                    <td className="tabular px-3 py-3 text-right font-medium text-slate-800">
+                    <td className="tabular px-2 py-3 text-right font-medium text-slate-800 sm:px-3">
                       {fmtMoney(p.value_base, currency)}
                     </td>
-                    <td className="tabular px-5 py-3 text-right text-slate-500">
+                    <td className="tabular px-2 py-3 text-right text-slate-500 sm:px-3">
                       {fmtNumber(p.weight_pct, 1)}%
                     </td>
                   </tr>
@@ -318,43 +362,55 @@ export default function AccountDetail() {
           <EmptyState title="尚無相關交易" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-sm">
+            <table className="w-full table-fixed text-xs">
+              <colgroup>
+                <col className="w-[10%]" />
+                <col className="w-[10%]" />
+                <col className="w-[10%]" />
+                <col className="w-[14%]" />
+                <col className="w-[11%]" />
+                <col className="w-[10%]" />
+                <col className="w-[14%]" />
+                <col className="w-[21%]" />
+              </colgroup>
               <thead>
                 <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
-                  <th className="px-5 py-2.5 font-medium">日期</th>
-                  <th className="px-3 py-2.5 font-medium">類型</th>
-                  <th className="px-3 py-2.5 font-medium">標的</th>
-                  <th className="px-3 py-2.5 text-right font-medium">成交金額</th>
-                  <th className="px-3 py-2.5 text-right font-medium">手續費</th>
-                  <th className="px-3 py-2.5 text-right font-medium">稅費</th>
-                  <th className="px-3 py-2.5 text-right font-medium">淨額</th>
-                  <th className="px-5 py-2.5 font-medium">資金帳戶</th>
+                  <th className="px-2 py-2.5 font-medium sm:px-3">日期</th>
+                  <th className="px-2 py-2.5 font-medium sm:px-3">類型</th>
+                  <th className="px-2 py-2.5 font-medium sm:px-3">標的</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">成交金額</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">手續費</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">稅費</th>
+                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">淨額</th>
+                  <th className="px-2 py-2.5 font-medium sm:px-3">資金帳戶</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
                 {txns.items.map((t) => (
                   <tr key={t.id} className="hover:bg-slate-50/60">
-                    <td className="tabular px-5 py-3 text-slate-600">{fmtDate(t.trade_date)}</td>
-                    <td className="px-3 py-3">
+                    <td className="tabular px-2 py-3 text-slate-600 sm:px-3">
+                      {fmtDate(t.trade_date)}
+                    </td>
+                    <td className="px-2 py-3 sm:px-3">
                       <Badge tone={TONE[t.type] ?? "neutral"}>
                         {labels.get(t.type) ?? t.type}
                       </Badge>
                     </td>
-                    <td className="px-3 py-3 text-slate-700">
+                    <td className="truncate px-2 py-3 text-slate-700 sm:px-3" title={t.instrument_symbol ?? undefined}>
                       {t.instrument_symbol ?? "—"}
                     </td>
-                    <td className="tabular px-3 py-3 text-right text-slate-700">
+                    <td className="tabular px-2 py-3 text-right text-slate-700 sm:px-3">
                       {fmtMoney(t.gross_amount, t.currency, 2)}
                     </td>
-                    <td className="tabular px-3 py-3 text-right text-slate-600">
+                    <td className="tabular px-2 py-3 text-right text-slate-600 sm:px-3">
                       {t.fee ? fmtMoney(t.fee, t.currency, 2) : "—"}
                     </td>
-                    <td className="tabular px-3 py-3 text-right text-slate-600">
+                    <td className="tabular px-2 py-3 text-right text-slate-600 sm:px-3">
                       {t.tax ? fmtMoney(t.tax, t.currency, 2) : "—"}
                     </td>
                     <td
                       className={cn(
-                        "tabular px-3 py-3 text-right font-medium",
+                        "tabular px-2 py-3 text-right font-medium sm:px-3",
                         t.cash_flow && t.cash_flow > 0 ? "text-emerald-600" : "text-slate-700",
                       )}
                     >
@@ -366,7 +422,7 @@ export default function AccountDetail() {
                             2,
                           )}`}
                     </td>
-                    <td className="px-5 py-3 text-xs text-slate-500">
+                    <td className="truncate px-2 py-3 text-[11px] text-slate-500 sm:px-3" title={t.funding_account_name ?? undefined}>
                       {t.cash_account_id ? t.funding_account_name : "同證券帳戶"}
                     </td>
                   </tr>
