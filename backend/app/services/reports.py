@@ -16,7 +16,7 @@ from datetime import date
 
 from ..extensions import db
 from ..models import Account, Instrument, Transaction
-from .cashflow import gross_amount
+from .cashflow import CASH_INCOME, gross_amount
 from .portfolio import get_fx_rate
 from .positions import apply_txn, new_state
 
@@ -86,6 +86,46 @@ def build_income_report(
 
     for txn in txns:
         if txn.instrument_id is None:
+            if txn.type in CASH_INCOME and txn.trade_date >= start:
+                currency = txn.currency or base_currency
+                fx = fx_for(currency)
+                account = accounts.get(txn.account_id)
+                gross = gross_amount(txn)
+                fee = float(txn.fee or 0)
+                tax = float(txn.tax or 0)
+                net = gross - fee - tax
+                gross_base = gross * fx
+                net_base = net * fx
+                income_rows.append(
+                    {
+                        "transaction_id": txn.id,
+                        "trade_date": txn.trade_date.isoformat(),
+                        "type": txn.type,
+                        "account_id": txn.account_id,
+                        "account_name": account.name if account else None,
+                        "instrument_id": None,
+                        "symbol": None,
+                        "name": None,
+                        "gross": round(gross, 2),
+                        "fee": round(fee, 2),
+                        "tax": round(tax, 2),
+                        "net": round(net, 2),
+                        "currency": currency,
+                        "fx_rate": fx,
+                        "gross_base": round(gross_base, 2),
+                        "net_base": round(net_base, 2),
+                    }
+                )
+                kind = "dividends" if txn.type == "dividend" else "interest"
+                bucket = buckets[f"{txn.trade_date.year:04d}-{txn.trade_date.month:02d}"]
+                bucket[f"{kind}_gross"] += gross_base
+                bucket[f"{kind}_net"] += net_base
+                bucket["fees"] += fee * fx
+                bucket["taxes"] += tax * fx
+                totals[f"{kind}_gross"] += gross_base
+                totals[f"{kind}_net"] += net_base
+                totals["fees"] += fee * fx
+                totals["taxes"] += tax * fx
             continue
 
         state = states.setdefault(

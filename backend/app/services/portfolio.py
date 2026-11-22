@@ -22,7 +22,7 @@ from sqlalchemy import or_
 
 from ..extensions import db
 from ..models import ASSET_LABELS, Account, FxRate, Instrument, Price, Transaction
-from .cashflow import cash_flow, funding_account_id
+from .cashflow import CASH_INCOME, cash_flow, funding_account_id, gross_amount
 from .positions import apply_txn, new_state
 
 
@@ -83,6 +83,8 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
 
     states: dict[tuple[int, int], dict] = {}
     cash: dict[tuple[int, str], float] = defaultdict(float)
+    income_base = 0.0
+    income_by_currency: dict[str, float] = defaultdict(float)
 
     for txn in txns:
         flow = cash_flow(txn)
@@ -92,6 +94,19 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
             cash[(funding_id, currency)] += amount
 
         if txn.instrument_id is None:
+            if txn.type in CASH_INCOME and (
+                account_id is None or txn.account_id == account_id
+            ):
+                income_currency = txn.currency or base_currency
+                fx = get_fx_rate(income_currency, base_currency, as_of)
+                if fx is None:
+                    warnings.append(
+                        f"缺少 {income_currency}/{base_currency} 匯率，暫以 1 換算"
+                    )
+                    fx = 1.0
+                income = gross_amount(txn)
+                income_base += income * fx
+                income_by_currency[income_currency] += income
             continue
         if account_id is not None and txn.account_id != account_id:
             continue
@@ -113,12 +128,10 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
     cost_basis_base = 0.0
     unrealized_base = 0.0
     realized_base = 0.0
-    income_base = 0.0
     securities_by_currency: dict[str, float] = defaultdict(float)
     cost_basis_by_currency: dict[str, float] = defaultdict(float)
     unrealized_by_currency: dict[str, float] = defaultdict(float)
     realized_by_currency: dict[str, float] = defaultdict(float)
-    income_by_currency: dict[str, float] = defaultdict(float)
     cash_by_currency: dict[str, float] = defaultdict(float)
 
     for (holding_account_id, instrument_id), state in states.items():

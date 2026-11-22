@@ -225,9 +225,9 @@ export interface ReportIncomeRow {
   type: "dividend" | "interest";
   account_id: number;
   account_name: string | null;
-  instrument_id: number;
-  symbol: string;
-  name: string;
+  instrument_id: number | null;
+  symbol: string | null;
+  name: string | null;
   gross: number;
   fee: number;
   tax: number;

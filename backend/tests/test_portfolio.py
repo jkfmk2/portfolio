@@ -278,6 +278,63 @@ def test_dividend_cash_goes_to_funding_account(app):
         assert cash[bank.id] == pytest.approx(300)
 
 
+def test_interest_without_instrument_counts_income(app):
+    with app.app_context():
+        account = Account(name="Bank", currency="TWD")
+        db.session.add(account)
+        db.session.commit()
+
+        db.session.add(
+            _txn(
+                account,
+                type="interest",
+                trade_date=date(2024, 6, 1),
+                gross_amount=1_000,
+                fee=10,
+                tax=20,
+            )
+        )
+        db.session.commit()
+
+        portfolio = build_portfolio(date(2024, 12, 31), "TWD", account.id)
+
+        assert portfolio["income"] == pytest.approx(1_000)
+        assert portfolio["totals_by_currency"]["TWD"]["income"] == pytest.approx(1_000)
+        assert portfolio["cash_value"] == pytest.approx(970)
+        assert portfolio["holdings"] == []
+
+
+def test_api_create_interest_without_instrument(app):
+    client = app.test_client()
+
+    account = client.post(
+        "/api/accounts", json={"name": "Bank", "account_type": "bank", "currency": "TWD"}
+    )
+    account_id = account.get_json()["id"]
+
+    created = client.post(
+        "/api/transactions",
+        json={
+            "account_id": account_id,
+            "type": "interest",
+            "trade_date": "2024-06-01",
+            "gross_amount": 1_000,
+            "fee": 10,
+            "tax": 20,
+        },
+    )
+    assert created.status_code == 201
+    txn = created.get_json()
+    assert txn["instrument_id"] is None
+    assert txn["cash_account_id"] is None
+    assert txn["cash_flow"] == pytest.approx(970)
+
+    summary = client.get(
+        f"/api/portfolio/summary?date=2024-12-31&account_id={account_id}"
+    ).get_json()
+    assert summary["income"] == pytest.approx(1_000)
+
+
 def test_account_scoped_summary(app):
     with app.app_context():
         bank = Account(name="Bank", currency="TWD")

@@ -176,6 +176,47 @@ def test_dividend_and_interest_keep_gross_fee_tax_net(app):
         assert report["totals"]["income_net"] == pytest.approx(1_465)
 
 
+def test_interest_without_instrument_appears_in_report(app):
+    with app.app_context():
+        account = Account(name="Bank", currency="TWD")
+        db.session.add(account)
+        db.session.commit()
+
+        db.session.add_all(
+            [
+                _txn(
+                    account,
+                    type="interest",
+                    trade_date=date(2023, 12, 31),
+                    gross_amount=100,
+                ),
+                _txn(
+                    account,
+                    type="interest",
+                    trade_date=date(2024, 7, 20),
+                    gross_amount=500,
+                    tax=5,
+                ),
+            ]
+        )
+        db.session.commit()
+
+        report = build_income_report(date(2024, 1, 1), date(2024, 12, 31), "TWD")
+
+        assert len(report["income"]) == 1
+        row = report["income"][0]
+        assert row["instrument_id"] is None
+        assert row["symbol"] is None
+        assert row["gross"] == pytest.approx(500)
+        assert row["net"] == pytest.approx(495)
+
+        month = next(b for b in report["buckets"] if b["period"] == "2024-07")
+        assert month["interest_gross"] == pytest.approx(500)
+        assert month["interest_net"] == pytest.approx(495)
+        assert month["taxes"] == pytest.approx(5)
+        assert report["totals"]["income_net"] == pytest.approx(495)
+
+
 def test_account_scope_filters_other_accounts(app):
     with app.app_context():
         first = Account(name="A", currency="TWD")

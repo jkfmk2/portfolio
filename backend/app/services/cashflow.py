@@ -8,6 +8,7 @@ from __future__ import annotations
 
 CASH_IN = {"dividend", "interest", "deposit", "transfer_in"}
 CASH_OUT = {"withdraw", "transfer_out", "fee", "tax"}
+CASH_INCOME = {"dividend", "interest"}
 
 
 def gross_amount(txn) -> float:

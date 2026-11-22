@@ -20,10 +20,19 @@ type SubmitPayload =
   | { kind: "transfer"; body: TransferInput }
   | { kind: "single"; body: Record<string, unknown> };
 
-const NEEDS_INSTRUMENT = new Set(["buy", "sell", "split", "dividend", "interest"]);
+const NEEDS_INSTRUMENT = new Set(["buy", "sell", "split", "dividend"]);
 const NEEDS_UNITS = new Set(["buy", "sell", "split"]);
-const NEEDS_AMOUNT = new Set(["deposit", "withdraw", "transfer_in", "transfer_out", "fee", "tax"]);
-const USES_FUNDING = new Set(["buy", "sell", "dividend", "interest"]);
+const NEEDS_AMOUNT = new Set([
+  "deposit",
+  "withdraw",
+  "transfer_in",
+  "transfer_out",
+  "fee",
+  "tax",
+  "dividend",
+  "interest",
+]);
+const USES_FUNDING = new Set(["buy", "sell", "dividend"]);
 
 export default function TransactionForm({
   accounts,

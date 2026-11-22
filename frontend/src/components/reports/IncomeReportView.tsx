@@ -329,7 +329,7 @@ export default function IncomeReportView({
                         </td>
                         <td className="px-3 py-3 text-slate-600">{row.account_name ?? "—"}</td>
                         <td className="px-3 py-3">
-                          <span className="font-medium text-slate-700">{row.symbol}</span>
+                          <span className="font-medium text-slate-700">{row.symbol ?? "—"}</span>
                           <span className="ml-1.5 text-xs text-slate-400">{row.name}</span>
                         </td>
                         <td className="tabular px-3 py-3 text-right text-slate-600">
