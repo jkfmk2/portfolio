@@ -157,6 +157,8 @@ class Transaction(SerializerMixin, db.Model):
     fx_rate: Mapped[Decimal] = mapped_column(Numeric(18, 8), default=1, nullable=False)
     note: Mapped[str | None] = mapped_column(Text)
     external_id: Mapped[str | None] = mapped_column(String(64))
+    # Links the two legs of an internal transfer so PATCH/DELETE stay paired.
+    transfer_group_id: Mapped[str | None] = mapped_column(String(36))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
 
     account: Mapped["Account"] = relationship(

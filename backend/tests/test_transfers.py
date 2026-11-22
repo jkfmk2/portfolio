@@ -153,3 +153,151 @@ def test_cross_currency_transfer_requires_credited_amount(app):
 
     with app.app_context():
         assert Transaction.query.count() == 2
+
+
+def test_transfer_legs_share_group_id(app):
+    _accounts(app)
+    response = _transfer(client=app.test_client())
+
+    out_leg, in_leg = response.get_json()["transactions"]
+    assert out_leg["transfer_group_id"]
+    assert out_leg["transfer_group_id"] == in_leg["transfer_group_id"]
+
+
+def test_patch_one_leg_syncs_sibling_same_currency(app):
+    bank_id, broker_id = _accounts(app)
+    client = app.test_client()
+    created = _transfer(client, {"amount": 20_000, "note": "原備註"})
+    out_leg, in_leg = created.get_json()["transactions"]
+
+    patched = client.patch(
+        f"/api/transactions/{out_leg['id']}",
+        json={
+            "account_id": bank_id,
+            "type": "transfer_out",
+            "trade_date": "2024-03-05",
+            "gross_amount": 25_000,
+            "fee": 0,
+            "tax": 0,
+            "currency": "TWD",
+            "note": "改過的備註",
+            "instrument_id": None,
+            "cash_account_id": None,
+            "quantity": 0,
+            "price": 0,
+        },
+    )
+    assert patched.status_code == 200
+    assert patched.get_json()["gross_amount"] == pytest.approx(25_000)
+
+    sibling = client.get(f"/api/transactions/{in_leg['id']}").get_json()
+    assert sibling["trade_date"] == "2024-03-05"
+    assert sibling["note"] == "改過的備註"
+    assert sibling["gross_amount"] == pytest.approx(25_000)
+
+    # Cash stays balanced after the edit.
+    portfolio = build_portfolio(date(2024, 3, 5), "TWD")
+    cash = {row["account_id"]: row["amount"] for row in portfolio["cash_positions"]}
+    assert cash[bank_id] == pytest.approx(-25_000)
+    assert cash[broker_id] == pytest.approx(25_000)
+    assert portfolio["total_value"] == pytest.approx(0)
+
+
+def test_patch_cross_currency_amount_only_changes_edited_leg(app):
+    bank_id, broker_id = _accounts(app, bank_currency="TWD", broker_currency="USD")
+    client = app.test_client()
+    created = _transfer(
+        client, {"from_account_id": bank_id, "to_account_id": broker_id, "amount": 32_000, "to_amount": 1_000}
+    )
+    out_leg, in_leg = created.get_json()["transactions"]
+
+    patched = client.patch(
+        f"/api/transactions/{out_leg['id']}",
+        json={
+            "account_id": bank_id,
+            "type": "transfer_out",
+            "trade_date": "2024-02-01",
+            "gross_amount": 33_000,
+            "currency": "TWD",
+            "note": None,
+        },
+    )
+    assert patched.status_code == 200
+    assert patched.get_json()["gross_amount"] == pytest.approx(33_000)
+
+    sibling = client.get(f"/api/transactions/{in_leg['id']}").get_json()
+    assert sibling["gross_amount"] == pytest.approx(1_000)
+    assert sibling["currency"] == "USD"
+
+
+def test_patch_transfer_account_follows_currency_and_rejects_same_account(app):
+    bank_id, broker_id = _accounts(app, bank_currency="TWD", broker_currency="USD")
+    with app.app_context():
+        other = Account(name="Other Bank", currency="TWD")
+        db.session.add(other)
+        db.session.commit()
+        other_id = other.id
+
+    client = app.test_client()
+    created = _transfer(
+        client, {"from_account_id": bank_id, "to_account_id": broker_id, "amount": 32_000, "to_amount": 1_000}
+    )
+    out_leg, _ = created.get_json()["transactions"]
+
+    # A wrong currency in the payload is corrected from the account.
+    moved = client.patch(
+        f"/api/transactions/{out_leg['id']}",
+        json={"account_id": other_id, "type": "transfer_out", "gross_amount": 32_000, "currency": "USD"},
+    )
+    assert moved.status_code == 200
+    assert moved.get_json()["account_id"] == other_id
+    assert moved.get_json()["currency"] == "TWD"
+
+    # Moving a leg onto the sibling's account would break the pair.
+    clash = client.patch(
+        f"/api/transactions/{out_leg['id']}",
+        json={"account_id": broker_id, "type": "transfer_out"},
+    )
+    assert clash.status_code == 400
+    assert clash.get_json()["error"] == "same_account"
+
+
+def test_patch_transfer_type_is_rejected(app):
+    _accounts(app)
+    client = app.test_client()
+    out_leg, _ = _transfer(client).get_json()["transactions"]
+
+    response = client.patch(f"/api/transactions/{out_leg['id']}", json={"type": "deposit"})
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "transfer_type_immutable"
+
+
+def test_delete_one_leg_deletes_both(app):
+    _accounts(app)
+    client = app.test_client()
+    out_leg, in_leg = _transfer(client).get_json()["transactions"]
+
+    assert client.delete(f"/api/transactions/{out_leg['id']}").status_code == 204
+    assert client.get(f"/api/transactions/{in_leg['id']}").status_code == 404
+    with app.app_context():
+        assert Transaction.query.count() == 0
+
+
+def test_delete_standalone_transaction_leaves_transfer_pair(app):
+    bank_id, broker_id = _accounts(app)
+    client = app.test_client()
+    deposit = client.post(
+        "/api/transactions",
+        json={
+            "account_id": bank_id,
+            "type": "deposit",
+            "trade_date": "2024-01-01",
+            "gross_amount": 100_000,
+        },
+    )
+    deposit_id = deposit.get_json()["id"]
+    _transfer(client)
+
+    assert client.delete(f"/api/transactions/{deposit_id}").status_code == 204
+    with app.app_context():
+        assert Transaction.query.count() == 2

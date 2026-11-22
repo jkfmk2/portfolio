@@ -70,6 +70,7 @@ export interface Transaction {
   cash_flow: number | null;
   note: string | null;
   external_id: string | null;
+  transfer_group_id: string | null;
   created_at: string;
 }
 

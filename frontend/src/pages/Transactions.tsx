@@ -64,7 +64,10 @@ export default function Transactions() {
   }, [meta]);
 
   const onDelete = (txn: Transaction) => {
-    if (window.confirm(`刪除這筆交易？\n${txn.trade_date} ${labels.get(txn.type) ?? txn.type} ${txn.instrument_symbol ?? ""}`)) {
+    const message = txn.transfer_group_id
+      ? `刪除這筆轉帳會同時刪除配對的轉入與轉出兩筆交易？\n${txn.trade_date} ${labels.get(txn.type) ?? txn.type}`
+      : `刪除這筆交易？\n${txn.trade_date} ${labels.get(txn.type) ?? txn.type} ${txn.instrument_symbol ?? ""}`;
+    if (window.confirm(message)) {
       remove.mutate(txn.id);
     }
   };

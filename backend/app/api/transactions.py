@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from datetime import date
 
 from flask import Blueprint, jsonify, request
@@ -13,6 +14,65 @@ from .common import apply_fields, error, get_json, parse
 bp = Blueprint("transactions", __name__, url_prefix="/transactions")
 
 TRADE_TYPES = {"buy", "sell", "split"}
+
+
+def _paired_legs(txn: Transaction) -> list[Transaction] | None:
+    """All legs of a transfer group, or ``None`` for a standalone transaction."""
+    if not txn.transfer_group_id:
+        return None
+    return Transaction.query.filter(
+        Transaction.transfer_group_id == txn.transfer_group_id
+    ).all()
+
+
+def _update_transfer_leg(txn: Transaction, legs: list[Transaction], changes: dict):
+    """Edit one transfer leg while keeping its sibling consistent."""
+    sibling = next((leg for leg in legs if leg.id != txn.id), None)
+
+    if "type" in changes and changes["type"] != txn.type:
+        return error("transfer_type_immutable", 400)
+    if changes.get("instrument_id") is not None or changes.get("cash_account_id") is not None:
+        return error("transfer_fields_invalid", 400)
+
+    # Nulls on required fields mean "unchanged" here; the frontend sends full
+    # payloads when editing, so only explicit values matter.
+    for key in ("account_id", "trade_date", "gross_amount", "currency"):
+        if changes.get(key) is None:
+            changes.pop(key, None)
+
+    account_id = changes.get("account_id", txn.account_id)
+    account = db.session.get(Account, account_id)
+    if not account:
+        return error("account_not_found", 404)
+    if sibling is not None and sibling.account_id == account.id:
+        return error("same_account", 400)
+
+    # A transfer leg's currency always follows the account it belongs to.
+    changes["currency"] = account.currency
+
+    for key in ("account_id", "currency", "trade_date", "gross_amount", "note"):
+        if key in changes:
+            setattr(txn, key, changes[key])
+
+    # Transfer legs are plain cash movements: no instrument, fees or units.
+    for leg in legs:
+        leg.instrument_id = None
+        leg.cash_account_id = None
+        leg.quantity = 0
+        leg.price = 0
+        leg.fee = 0
+        leg.tax = 0
+
+    if sibling is not None:
+        sibling.trade_date = txn.trade_date
+        sibling.note = txn.note
+        # Same-currency transfers must stay balanced. A cross-currency pair
+        # keeps the sibling's credited amount, which is an explicit FX value.
+        if sibling.currency == txn.currency:
+            sibling.gross_amount = txn.gross_amount
+
+    db.session.commit()
+    return jsonify(txn.to_dict())
 
 
 def _parse_date(value: str | None) -> date | None:
@@ -134,6 +194,7 @@ def create_transfer():
         return error("to_amount_required", 400)
 
     amount_in = payload.to_amount if payload.to_amount is not None else payload.amount
+    group_id = str(uuid.uuid4())
     legs = [
         Transaction(
             account_id=source.id,
@@ -142,6 +203,7 @@ def create_transfer():
             gross_amount=payload.amount,
             currency=source.currency,
             note=payload.note,
+            transfer_group_id=group_id,
         ),
         Transaction(
             account_id=target.id,
@@ -150,6 +212,7 @@ def create_transfer():
             gross_amount=amount_in,
             currency=target.currency,
             note=payload.note,
+            transfer_group_id=group_id,
         ),
     ]
     db.session.add_all(legs)
@@ -175,6 +238,10 @@ def update_transaction(txn_id: int):
     if err:
         return err
     changes = payload.model_dump(exclude_unset=True)
+
+    paired = _paired_legs(txn)
+    if paired is not None:
+        return _update_transfer_leg(txn, paired, changes)
 
     if "account_id" in changes and not db.session.get(Account, changes["account_id"]):
         return error("account_not_found", 404)
@@ -205,6 +272,7 @@ def delete_transaction(txn_id: int):
     txn = db.session.get(Transaction, txn_id)
     if not txn:
         return error("transaction_not_found", 404)
-    db.session.delete(txn)
+    for leg in _paired_legs(txn) or [txn]:
+        db.session.delete(leg)
     db.session.commit()
     return "", 204

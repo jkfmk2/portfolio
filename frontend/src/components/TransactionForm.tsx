@@ -103,7 +103,9 @@ export default function TransactionForm({
   const showUnits = NEEDS_UNITS.has(type);
   const showAmount = NEEDS_AMOUNT.has(type);
   const showFunding = USES_FUNDING.has(type);
-  const showFees = type !== "split" && !isTransfer;
+  const showFees =
+    type !== "split" && !isTransfer && type !== "transfer_in" && type !== "transfer_out";
+  const isPairedTransfer = Boolean(initial?.transfer_group_id);
 
   useEffect(() => {
     if (showInstrument && instrument) setCurrency(instrument.currency);
@@ -212,7 +214,11 @@ export default function TransactionForm({
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3">
         <Field label="交易類型">
-          <Select value={type} onChange={(e) => setType(e.target.value as FormType)}>
+          <Select
+            value={type}
+            disabled={isPairedTransfer}
+            onChange={(e) => setType(e.target.value as FormType)}
+          >
             {!initial ? <option value={TRANSFER_TYPE}>轉帳（自動建立兩筆）</option> : null}
             {meta.transaction_types.map((t) => (
               <option key={t.value} value={t.value}>
@@ -231,6 +237,15 @@ export default function TransactionForm({
           </Select>
         </Field>
       </div>
+
+      {isPairedTransfer ? (
+        <div className="rounded-xl bg-amber-50 px-4 py-3 text-xs text-amber-700">
+          <p className="font-medium">這筆是轉帳的一部分，修改會同步到配對的另一筆。</p>
+          <p className="mt-1">
+            日期與備註一定同步；同幣別轉帳連金額一起同步，跨幣別則各自保留轉入金額。刪除時兩筆會一起刪除。
+          </p>
+        </div>
+      ) : null}
 
       {isTransfer ? (
         <Field label="轉入帳戶" hint="兩筆交易會使用同一天與同一份備註。">
