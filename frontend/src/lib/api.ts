@@ -327,6 +327,31 @@ export interface IrrReportParams {
   base?: string;
 }
 
+export type NetWorthInterval = "day" | "week" | "month";
+
+export interface NetWorthPoint {
+  date: string;
+  total_value: number;
+  securities_value: number;
+  cash_value: number;
+}
+
+export interface NetWorthHistory {
+  from: string;
+  to: string;
+  base_currency: string;
+  interval: NetWorthInterval;
+  points: NetWorthPoint[];
+  warnings: string[];
+}
+
+export interface NetWorthHistoryParams {
+  from?: string;
+  to?: string;
+  base?: string;
+  interval?: NetWorthInterval;
+}
+
 export interface PriceRow {
   id: number;
   instrument_id: number;
@@ -460,6 +485,21 @@ export const getSummary = (date?: string, base?: string, accountId?: number) => 
   if (accountId) params.set("account_id", String(accountId));
   const query = params.toString();
   return request<PortfolioSummary>(`/portfolio/summary${query ? `?${query}` : ""}`);
+};
+
+export const getNetWorthHistory = ({
+  from,
+  to,
+  base,
+  interval,
+}: NetWorthHistoryParams = {}) => {
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  if (base) params.set("base", base);
+  if (interval) params.set("interval", interval);
+  const query = params.toString();
+  return request<NetWorthHistory>(`/portfolio/history${query ? `?${query}` : ""}`);
 };
 
 /* reports */

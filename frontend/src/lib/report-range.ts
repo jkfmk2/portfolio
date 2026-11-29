@@ -54,3 +54,53 @@ export function presetRange(
       return { from: iso(year, 1, 1), to: today };
   }
 }
+
+export type NetWorthPreset = "1m" | "3m" | "6m" | "1y" | "3y" | "all" | "custom";
+
+export const NET_WORTH_PRESETS: { value: NetWorthPreset; label: string }[] = [
+  { value: "1m", label: "近 1 月" },
+  { value: "3m", label: "近 3 月" },
+  { value: "6m", label: "近 6 月" },
+  { value: "1y", label: "近 1 年" },
+  { value: "3y", label: "近 3 年" },
+  { value: "all", label: "全部" },
+];
+
+/** ``from`` is omitted for "all" so the backend can clamp to the first trade. */
+export interface NetWorthRange {
+  from?: string;
+  to: string;
+}
+
+function monthsAgo(months: number): string {
+  const [year, month, day] = todayISO().split("-").map(Number);
+  const total = year * 12 + month - 1 - months;
+  const targetYear = Math.floor(total / 12);
+  const targetMonth = (total % 12) + 1;
+  return iso(targetYear, targetMonth, Math.min(day, lastDayOfMonth(targetYear, targetMonth)));
+}
+
+export function netWorthPresetRange(
+  preset: NetWorthPreset,
+  customFrom?: string,
+  customTo?: string,
+): NetWorthRange {
+  const today = todayISO();
+  switch (preset) {
+    case "1m":
+      return { from: monthsAgo(1), to: today };
+    case "3m":
+      return { from: monthsAgo(3), to: today };
+    case "6m":
+      return { from: monthsAgo(6), to: today };
+    case "3y":
+      return { from: monthsAgo(36), to: today };
+    case "all":
+      return { from: undefined, to: today };
+    case "custom":
+      return { from: customFrom || undefined, to: customTo || today };
+    case "1y":
+    default:
+      return { from: monthsAgo(12), to: today };
+  }
+}

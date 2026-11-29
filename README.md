@@ -15,6 +15,7 @@
 - 持倉計算：移動平均成本、已實現／未實現損益、投資報酬率
 - 收益報表：已實現損益與股息／利息的月報表、年報表與自訂期間，可依帳戶篩選
 - IRR 報表：以總資產計算年、月與自訂期間的年化內部報酬率（XIRR），並顯示自首次投入以來 IRR
+- 淨值走勢：報表頁以日／週／月呈現總資產變化，預設近一年，並標示期間增減（含存提款，不等於損益）
 - 多幣別：以 TWD 為基準幣別，自動用匯率換算
 - 資產配置：依標的類型、幣別、帳戶統計
 - 市場資料：一鍵自動更新最近交易日價格與匯率（同日期自動覆蓋）
@@ -38,7 +39,7 @@ backend/
     config.py            設定（DB 路徑、基準幣別）
     models.py            Account / Instrument / Transaction / Price / FxRate
     schemas.py           Pydantic 輸入驗證
-    services/portfolio.py 持倉、成本、現金、配置計算核心
+    services/portfolio.py 持倉、成本、現金、配置與淨值走勢計算核心
     services/positions.py 移動平均成本更新（總覽與報表共用）
     services/reports.py   期間已實現損益與股息／利息報表
     services/irr.py       總資產 XIRR（年／月／自訂期間）
@@ -48,6 +49,7 @@ backend/
   tests/test_portfolio.py 回歸測試
   tests/test_reports.py   報表回歸測試
   tests/test_irr.py       IRR 回歸測試
+  tests/test_portfolio_history.py 淨值走勢回歸測試
   tests/test_transfers.py 轉帳回歸測試
   data/app.db            SQLite 資料庫（自動建立）
 frontend/
@@ -111,6 +113,7 @@ cd backend
 - **IRR 外部現金流**：只含存入、提出；買進、賣出、股利、利息、手續費與稅費屬組合內部活動，不重複列入。轉入／轉出是帳戶間資金調度，兩腿需同時記錄，也不列入 IRR。
 - **IRR 年／月／自訂**：每個年度與月份各自以「期初資產＋期間外部現金流＋期末資產」計算年化 IRR；被截斷的期間標記為「部分」。若現金流不足、期間為單日或無法收斂，IRR 顯示「—」。
 - **IRR 資料完整性**：買進若沒有對應的存入紀錄，現金會呈現負值，IRR 可能無法反映真實報酬；建議完整記錄存入／提出。資金若來自外部未追蹤帳戶，請記為「存入」，不要用「轉入」。
+- **淨值走勢**：以各取樣日的 `build_portfolio` 估值畫總資產，公式與總覽共用；週／月取該週／月最後一天。期間增減 = 期末 − 期初，包含存入／提出等現金流，**不代表投資損益**；要看報酬率請用 IRR 報表。
 - **淨收付**：買入為 `−(成交金額 + 手續費 + 稅費)`；賣出、股利、利息、存入為 `成交金額 − 手續費 − 稅費`；提出、轉出、手續費、稅費為 `−(成交金額 + 手續費 + 稅費)`。
 - **帳戶歸屬**：`account_id` 是證券／持倉帳戶；`cash_account_id` 是資金帳戶（交割戶），留空代表與證券帳戶相同。持倉記在證券帳戶，現金流記在資金帳戶。
 - **現金餘額**：各帳戶所有交易的現金流加總（買入扣款、賣出入帳、股息利息入帳、存提款），依帳戶與幣別分開累計。
@@ -135,6 +138,7 @@ cd backend
 | PATCH/DELETE | `/api/transactions/:id` | 更新 / 刪除（轉帳仍會連動） |
 | GET | `/api/portfolio/summary` | 總資產、持倉、配置、現金、損益 |
 | GET | `/api/portfolio/holdings` | 僅持倉與現金 |
+| GET | `/api/portfolio/history` | 每日／週／月總資產走勢 |
 | GET | `/api/reports/income` | 期間已實現損益與股息／利息報表 |
 | GET | `/api/reports/irr` | 總資產年／月／自訂期間 IRR |
 | POST | `/api/market/update` | 抓取最近交易日價格與最新匯率並寫入 |
@@ -144,11 +148,15 @@ cd backend
 
 `/api/portfolio/summary` 支援 `?date=YYYY-MM-DD` 回溯指定日期、`?base=USD` 切換計價幣別、`?account_id=1` 只看單一帳戶。交易列表的 `?account_id=1` 會同時比對證券帳戶與資金帳戶；另有 `?cash_account_id=1` 只看資金帳戶。
 
+`/api/portfolio/history` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（`to` 預設今天）、`?base=USD` 與 `?interval=day|week|month`（預設 `day`）；一律以所有帳戶總資產計算，不支援 `account_id`。省略 `from` 代表從最早交易日開始，比最早交易日更早的 `from` 也會自動調到最早交易日。週／月以該週／月最後一天取樣；日期格式錯誤回 `invalid_date`，`interval` 錯誤回 `invalid_interval`，`from > to` 回 `invalid_range`。回傳 `from`、`to`、`base_currency`、`interval`、`points`（`date`、`total_value`、`securities_value`、`cash_value`）與 `warnings`。
+
 `/api/transactions/transfer` 接受 `{ "from_account_id": 1, "to_account_id": 2, "trade_date": "YYYY-MM-DD", "amount": 1000, "to_amount": 30000, "note": "選填" }`；`amount` 必須大於 0，兩帳戶不可相同。同幣別時可省略 `to_amount`；不同幣別時必填，否則回 `to_amount_required`。成功回傳 `{ "transactions": [轉出, 轉入] }`。`PATCH /api/transactions/transfer/:group_id` 接受相同欄位並一次更新兩筆；群組不存在回 `transfer_group_not_found`。交易列表可用 `?transfer_group_id=<group_id>` 取出整個轉帳群。
 
 `/api/reports/income` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（預設今年 1/1～今天）、`?base=USD` 與 `?account_id=1`；`from > to` 或日期格式錯誤會回 400。回傳 `totals`、逐月 `buckets`、`realized`（已實現損益明細）與 `income`（股息／利息明細），以及缺匯率等 `warnings`。
 
 `/api/reports/irr` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（預設今年 1/1～今天）與 `?base=USD`；一律以所有帳戶總資產計算，不支援 `account_id`。回傳 `summary`（期間 IRR、期初／期末、投入／提出、損益）、`since_inception`（自首次投入以來 IRR）、`years`、`months`、`flows`（外部現金流明細）與 `warnings`。`irr_pct` 為年化百分點，無法計算時為 `null`。
+
+報表頁「淨值走勢」分頁提供近 1／3／6 月、近 1／3 年、全部與自訂期間，可切換日／週／月粒度；近 3 年與全部預設用月，其餘預設用日。圖表只顯示總資產一條線，KPI 為期初、期末、期間增減與增減幅度。期間增減含存提款，不是投資損益。
 
 ### 市場資料自動更新
 
@@ -209,13 +217,12 @@ cd backend
 ## 建議的下一步
 
 1. **每日排程**：用 Windows 工作排程定時執行 `flask update-market`。
-2. **淨值走勢**：用歷史價格重算每日總資產，畫折線圖。
-3. **報酬率**：TWR、與基準指數比較（XIRR 已完成）。
-4. **債券分析**：YTM、存續期間、到期現金流表。
-5. **CSV 匯入匯出**：從券商對帳單批次匯入、備份。
-6. **交易複製 / 批次編輯**：快速輸入相似交易。
-7. **目標配置**：設定目標比例，計算再平衡建議。
-8. **登入與加密**：若要放到雲端或手機存取。
+2. **報酬率**：TWR、與基準指數比較（XIRR 已完成）。
+3. **債券分析**：YTM、存續期間、到期現金流表。
+4. **CSV 匯入匯出**：從券商對帳單批次匯入、備份。
+5. **交易複製 / 批次編輯**：快速輸入相似交易。
+6. **目標配置**：設定目標比例，計算再平衡建議。
+7. **登入與加密**：若要放到雲端或手機存取。
 
 ## 注意事項
 

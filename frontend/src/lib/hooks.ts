@@ -3,6 +3,7 @@ import {
   getIncomeReport,
   getIrrReport,
   getMeta,
+  getNetWorthHistory,
   getSummary,
   listAccounts,
   listFxRates,
@@ -11,6 +12,7 @@ import {
   listTransactions,
   type IncomeReportParams,
   type IrrReportParams,
+  type NetWorthHistoryParams,
   type TransactionFilters,
 } from "./api";
 
@@ -66,6 +68,20 @@ export function useIrrReport(params: IrrReportParams) {
   return useQuery({
     queryKey: ["report", "irr", params.from, params.to, params.base ?? "default"],
     queryFn: () => getIrrReport(params),
+  });
+}
+
+export function useNetWorthHistory(params: NetWorthHistoryParams) {
+  return useQuery({
+    queryKey: [
+      "report",
+      "net-worth",
+      params.from ?? "all",
+      params.to ?? "today",
+      params.base ?? "default",
+      params.interval ?? "day",
+    ],
+    queryFn: () => getNetWorthHistory(params),
   });
 }
 

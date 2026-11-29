@@ -15,8 +15,9 @@ Design notes
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import or_
 
@@ -28,6 +29,91 @@ from .positions import apply_txn, new_state
 
 def _f(value) -> float:
     return float(value or 0)
+
+
+class ValuationIndex:
+    """Snapshot of the tables :func:`build_portfolio` reads.
+
+    Bulk valuation (the net-worth history) loads prices, FX rates, instruments
+    and transactions once, then calls ``build_portfolio`` for many dates with
+    this index. The valuation formulas stay in ``build_portfolio`` so the chart
+    cannot drift away from the dashboard.
+    """
+
+    def __init__(self, end: date):
+        self.transactions = (
+            Transaction.query.filter(Transaction.trade_date <= end)
+            .order_by(Transaction.trade_date.asc(), Transaction.id.asc())
+            .all()
+        )
+        self.accounts = {account.id: account for account in Account.query.all()}
+        self.instruments = {instrument.id: instrument for instrument in Instrument.query.all()}
+
+        self._price_dates: dict[int, list[date]] = defaultdict(list)
+        self._price_rows: dict[int, list[tuple[object, str]]] = defaultdict(list)
+        rows = (
+            db.session.query(Price.instrument_id, Price.date, Price.close, Price.source)
+            .filter(Price.date <= end)
+            .order_by(Price.instrument_id.asc(), Price.date.asc())
+            .all()
+        )
+        for instrument_id, day, close, source in rows:
+            self._price_dates[instrument_id].append(day)
+            self._price_rows[instrument_id].append((close, source or "manual"))
+
+        self._fx_dates: dict[tuple[str, str], list[date]] = defaultdict(list)
+        self._fx_rates: dict[tuple[str, str], list[object]] = defaultdict(list)
+        rows = (
+            db.session.query(
+                FxRate.base_currency,
+                FxRate.quote_currency,
+                FxRate.date,
+                FxRate.rate,
+            )
+            .filter(FxRate.date <= end)
+            .order_by(
+                FxRate.base_currency.asc(),
+                FxRate.quote_currency.asc(),
+                FxRate.date.asc(),
+            )
+            .all()
+        )
+        for base, quote, day, rate in rows:
+            key = (base.upper(), quote.upper())
+            self._fx_dates[key].append(day)
+            self._fx_rates[key].append(rate)
+
+    def price(self, instrument_id: int, on_date: date) -> tuple[date, object, str] | None:
+        dates = self._price_dates.get(instrument_id)
+        if not dates:
+            return None
+        index = bisect_right(dates, on_date) - 1
+        if index < 0:
+            return None
+        close, source = self._price_rows[instrument_id][index]
+        return dates[index], close, source
+
+    def fx_rate(self, from_currency: str, to_currency: str, on_date: date) -> float | None:
+        if not from_currency or not to_currency:
+            return None
+        if from_currency == to_currency:
+            return 1.0
+        direct = self._rate((from_currency.upper(), to_currency.upper()), on_date)
+        if direct and direct > 0:
+            return direct
+        inverse = self._rate((to_currency.upper(), from_currency.upper()), on_date)
+        if inverse and inverse > 0:
+            return 1.0 / inverse
+        return None
+
+    def _rate(self, key: tuple[str, str], on_date: date) -> float | None:
+        dates = self._fx_dates.get(key)
+        if not dates:
+            return None
+        index = bisect_right(dates, on_date) - 1
+        if index < 0:
+            return None
+        return _f(self._fx_rates[key][index])
 
 
 def get_fx_rate(from_currency: str, to_currency: str, on_date: date) -> float | None:
@@ -71,15 +157,46 @@ def latest_price(instrument_id: int, on_date: date) -> Price | None:
     )
 
 
-def build_portfolio(as_of: date, base_currency: str, account_id: int | None = None) -> dict:
+def build_portfolio(
+    as_of: date,
+    base_currency: str,
+    account_id: int | None = None,
+    indexes: ValuationIndex | None = None,
+) -> dict:
+    """Value the ledger on ``as_of``; ``indexes`` avoids repeated DB reads."""
     warnings: list[str] = []
 
-    query = Transaction.query.filter(Transaction.trade_date <= as_of)
-    if account_id is not None:
-        query = query.filter(
-            or_(Transaction.account_id == account_id, Transaction.cash_account_id == account_id)
-        )
-    txns = query.order_by(Transaction.trade_date.asc(), Transaction.id.asc()).all()
+    if indexes is not None:
+        txns = [
+            txn
+            for txn in indexes.transactions
+            if txn.trade_date <= as_of
+            and (
+                account_id is None
+                or txn.account_id == account_id
+                or txn.cash_account_id == account_id
+            )
+        ]
+    else:
+        query = Transaction.query.filter(Transaction.trade_date <= as_of)
+        if account_id is not None:
+            query = query.filter(
+                or_(
+                    Transaction.account_id == account_id,
+                    Transaction.cash_account_id == account_id,
+                )
+            )
+        txns = query.order_by(Transaction.trade_date.asc(), Transaction.id.asc()).all()
+
+    fx_lookup = indexes.fx_rate if indexes is not None else get_fx_rate
+
+    def price_on(instrument_id: int):
+        if indexes is not None:
+            return indexes.price(instrument_id, as_of)
+        row = latest_price(instrument_id, as_of)
+        if row is None:
+            return None
+        return row.date, row.close, row.source or "manual"
 
     states: dict[tuple[int, int], dict] = {}
     cash: dict[tuple[int, str], float] = defaultdict(float)
@@ -98,7 +215,7 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
                 account_id is None or txn.account_id == account_id
             ):
                 income_currency = txn.currency or base_currency
-                fx = get_fx_rate(income_currency, base_currency, as_of)
+                fx = fx_lookup(income_currency, base_currency, as_of)
                 if fx is None:
                     warnings.append(
                         f"缺少 {income_currency}/{base_currency} 匯率，暫以 1 換算"
@@ -122,7 +239,12 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
                 f"超過持倉 {sale['held_quantity']:g}，已以持倉量計算"
             )
 
-    accounts = {a.id: a for a in Account.query.all()}
+    if indexes is not None:
+        accounts = indexes.accounts
+        instruments = indexes.instruments
+    else:
+        accounts = {a.id: a for a in Account.query.all()}
+        instruments = None
     holdings: list[dict] = []
     securities_value = 0.0
     cost_basis_base = 0.0
@@ -135,7 +257,11 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
     cash_by_currency: dict[str, float] = defaultdict(float)
 
     for (holding_account_id, instrument_id), state in states.items():
-        instrument = db.session.get(Instrument, instrument_id)
+        instrument = (
+            instruments.get(instrument_id)
+            if instruments is not None
+            else db.session.get(Instrument, instrument_id)
+        )
         if instrument is None:
             continue
 
@@ -146,7 +272,7 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
             continue
 
         currency = instrument.currency
-        fx = get_fx_rate(currency, base_currency, as_of)
+        fx = fx_lookup(currency, base_currency, as_of)
         if fx is None:
             warnings.append(f"缺少 {currency}/{base_currency} 匯率，暫以 1 換算")
             fx = 1.0
@@ -161,11 +287,12 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
         if quantity <= 0:
             continue
 
-        price_row = latest_price(instrument_id, as_of)
+        price_row = price_on(instrument_id)
         if price_row is not None:
-            price = _f(price_row.close)
-            price_date = price_row.date.isoformat()
-            price_source = price_row.source or "manual"
+            close_day, close, source = price_row
+            price = _f(close)
+            price_date = close_day.isoformat()
+            price_source = source
         else:
             price = state["avg_cost"]
             price_date = None
@@ -222,7 +349,7 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
             continue
         cash_by_currency[currency] += amount
         account = accounts.get(cash_account_id)
-        fx = get_fx_rate(currency, base_currency, as_of)
+        fx = fx_lookup(currency, base_currency, as_of)
         if fx is None:
             warnings.append(f"缺少 {currency}/{base_currency} 匯率，暫以 1 換算")
             fx = 1.0
@@ -329,4 +456,71 @@ def build_portfolio(as_of: date, base_currency: str, account_id: int | None = No
         "allocation_by_currency": slices(by_currency),
         "allocation_by_account": slices(by_account),
         "warnings": warnings,
+    }
+
+
+INTERVALS = ("day", "week", "month")
+
+
+def _sample_dates(start: date, end: date, interval: str) -> list[date]:
+    """Dates to plot; week/month use the last available day in each bucket."""
+    if interval == "day":
+        days: list[date] = []
+        day = start
+        while day <= end:
+            days.append(day)
+            day += timedelta(days=1)
+        return days
+
+    buckets: dict[object, date] = {}
+    day = start
+    while day <= end:
+        key = day - timedelta(days=day.weekday()) if interval == "week" else (day.year, day.month)
+        buckets[key] = day
+        day += timedelta(days=1)
+    return [buckets[key] for key in sorted(buckets)]
+
+
+def build_net_worth_history(
+    start: date | None,
+    end: date,
+    base_currency: str,
+    interval: str = "day",
+) -> dict:
+    """Total portfolio value over time, reusing the dashboard's valuation."""
+    if interval not in INTERVALS:
+        raise ValueError("interval must be day, week or month")
+    if start is not None and start > end:
+        raise ValueError("start must be on or before end")
+
+    first = db.session.execute(db.select(db.func.min(Transaction.trade_date))).scalar()
+    if start is None:
+        start = first or end
+    elif first is not None:
+        start = max(start, first)
+    if start > end:
+        start = end
+
+    indexes = ValuationIndex(end)
+    points: list[dict] = []
+    warnings: list[str] = []
+    for day in _sample_dates(start, end, interval):
+        snapshot = build_portfolio(day, base_currency, indexes=indexes)
+        points.append(
+            {
+                "date": day.isoformat(),
+                "total_value": snapshot["total_value"],
+                "securities_value": snapshot["securities_value"],
+                "cash_value": snapshot["cash_value"],
+            }
+        )
+        warnings.extend(snapshot["warnings"])
+
+    return {
+        "from": start.isoformat(),
+        "to": end.isoformat(),
+        "base_currency": base_currency,
+        "interval": interval,
+        "points": points,
+        "warnings": list(dict.fromkeys(warnings)),
     }
