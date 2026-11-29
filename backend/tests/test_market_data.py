@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from datetime import date, datetime, timezone
+from decimal import Decimal
+from urllib.parse import parse_qs, urlparse
+
 import pytest
 
 from app import create_app
 from app.config import Config
 from app.extensions import db
-from app.models import Account, FxRate, Instrument, Price
+from app.models import Account, FxRate, Instrument, Price, Transaction
 from app.services import market_data
 
 
@@ -182,3 +186,187 @@ def test_update_market_data_overwrites_manual_rows(app, monkeypatch):
         rate = FxRate.query.one()
         assert float(rate.rate) == 32.5
         assert rate.source == "frankfurter"
+
+
+_BACKFILL_TIMESTAMPS = {
+    date(2020, 8, 28): int(datetime(2020, 8, 28, tzinfo=timezone.utc).timestamp()),
+    date(2020, 9, 1): int(datetime(2020, 9, 1, tzinfo=timezone.utc).timestamp()),
+}
+
+
+def _fake_backfill_fetch(url: str):
+    if "frankfurter" in url:
+        params = parse_qs(urlparse(url).query)
+        start = date.fromisoformat(params["from"][0])
+        end = date.fromisoformat(params["to"][0])
+        return [
+            {"date": start.isoformat(), "base": "USD", "quote": "TWD", "rate": 31},
+            {"date": end.isoformat(), "base": "USD", "quote": "TWD", "rate": 32},
+        ]
+    if "chart/" in url:
+        symbol = url.split("/chart/")[1].split("?")[0]
+        if symbol.startswith("MISSING"):
+            return {"chart": {"result": []}}
+        result = {
+            "timestamp": list(_BACKFILL_TIMESTAMPS.values()),
+            "indicators": {"quote": [{"close": [100.0, 100.0]}]},
+        }
+        if symbol == "AAPL":
+            split_ts = int(datetime(2020, 8, 31, tzinfo=timezone.utc).timestamp())
+            result["events"] = {
+                "splits": {str(split_ts): {"numerator": 4, "denominator": 1}}
+            }
+        return {"chart": {"result": [result]}}
+    raise AssertionError(f"unexpected URL: {url}")
+
+
+def test_fetch_yahoo_history_undoes_splits():
+    quotes = market_data.fetch_yahoo_history(
+        "AAPL", date(2020, 8, 1), date(2020, 9, 30), fetch=_fake_backfill_fetch
+    )
+    assert quotes == [
+        (date(2020, 8, 28), Decimal("400")),
+        (date(2020, 9, 1), Decimal("100")),
+    ]
+
+
+def test_historical_yahoo_symbol(app):
+    _seed(app)
+    with app.app_context():
+        symbols = {
+            instrument.symbol: market_data.historical_yahoo_symbol(instrument)
+            for instrument in Instrument.query.all()
+        }
+    assert symbols["2330"] == "2330.TW"
+    assert symbols["6206"] == "6206.TWO"
+    assert symbols["AAPL"] == "AAPL"
+    assert symbols["VUSD"] == "VUSD.L"
+
+
+def test_backfill_fills_gaps_and_keeps_existing(app, monkeypatch):
+    monkeypatch.setattr(market_data, "fetch_json", _fake_backfill_fetch)
+    _seed(app)
+    with app.app_context():
+        instrument = Instrument.query.filter_by(symbol="2330").one()
+        db.session.add(
+            Price(
+                instrument_id=instrument.id,
+                date=date(2020, 8, 28),
+                close=1,
+                currency="TWD",
+                source="manual",
+            )
+        )
+        db.session.add(
+            FxRate(
+                base_currency="USD",
+                quote_currency="TWD",
+                date=date(2020, 8, 1),
+                rate=1,
+                source="manual",
+            )
+        )
+        db.session.commit()
+
+    result = market_data.backfill_market_data(date(2020, 8, 1), date(2020, 9, 30))
+
+    assert result["overwrite"] is False
+    assert result["prices"]["total"] == 6
+    assert result["prices"]["added"] == 9
+    assert result["prices"]["existing"] == 1
+    assert result["prices"]["skipped"] == 1
+    assert result["fx_rates"]["added"] == 1
+    assert result["fx_rates"]["existing"] == 1
+    assert result["errors"] == []
+
+    with app.app_context():
+        prices = {
+            (p.instrument.symbol, p.date): p
+            for p in Price.query.join(Instrument).all()
+        }
+        manual_price = prices[("2330", date(2020, 8, 28))]
+        assert float(manual_price.close) == 1
+        assert manual_price.source == "manual"
+        assert float(prices[("2330", date(2020, 9, 1))].close) == 100
+        assert float(prices[("AAPL", date(2020, 8, 28))].close) == 400
+        assert float(prices[("AAPL", date(2020, 9, 1))].close) == 100
+
+        rates = {r.date: r for r in FxRate.query.all()}
+        assert float(rates[date(2020, 8, 1)].rate) == 1
+        assert rates[date(2020, 8, 1)].source == "manual"
+        assert float(rates[date(2020, 9, 30)].rate) == 32
+
+
+def test_backfill_overwrite_updates_existing(app, monkeypatch):
+    monkeypatch.setattr(market_data, "fetch_json", _fake_backfill_fetch)
+    _seed(app)
+    with app.app_context():
+        instrument = Instrument.query.filter_by(symbol="AAPL").one()
+        db.session.add(
+            Price(
+                instrument_id=instrument.id,
+                date=date(2020, 8, 28),
+                close=1,
+                currency="USD",
+                source="manual",
+            )
+        )
+        db.session.add(
+            FxRate(
+                base_currency="USD",
+                quote_currency="TWD",
+                date=date(2020, 8, 1),
+                rate=1,
+                source="manual",
+            )
+        )
+        db.session.commit()
+
+    result = market_data.backfill_market_data(
+        date(2020, 8, 1), date(2020, 9, 30), overwrite=True
+    )
+
+    assert result["overwrite"] is True
+    assert result["prices"]["updated"] == 1
+    assert result["fx_rates"]["updated"] == 1
+
+    with app.app_context():
+        price = (
+            Price.query.join(Instrument)
+            .filter(Instrument.symbol == "AAPL", Price.date == date(2020, 8, 28))
+            .one()
+        )
+        assert float(price.close) == 400
+        assert price.source == "yahoo"
+        rate = FxRate.query.filter_by(date=date(2020, 8, 1)).one()
+        assert float(rate.rate) == 31
+        assert rate.source == "frankfurter"
+
+
+def test_backfill_cli_defaults_to_earliest_transaction(app, monkeypatch):
+    monkeypatch.setattr(market_data, "fetch_json", _fake_backfill_fetch)
+    _seed(app)
+    with app.app_context():
+        account = Account.query.first()
+        db.session.add(
+            Transaction(
+                account_id=account.id,
+                type="deposit",
+                trade_date=date(2020, 5, 1),
+                gross_amount=1000,
+                currency="TWD",
+                fx_rate=1,
+            )
+        )
+        db.session.commit()
+
+    result = app.test_cli_runner().invoke(args=["backfill-market", "--to", "2020-09-30"])
+
+    assert result.exit_code == 0, result.output
+    assert "2020-05-01 ～ 2020-09-30" in result.output
+    assert "回補完成" in result.output
+
+
+def test_backfill_cli_rejects_bad_date(app):
+    result = app.test_cli_runner().invoke(args=["backfill-market", "--from", "not-a-date"])
+    assert result.exit_code != 0

@@ -18,6 +18,7 @@
 - 多幣別：以 TWD 為基準幣別，自動用匯率換算
 - 資產配置：依標的類型、幣別、帳戶統計
 - 市場資料：一鍵自動更新最近交易日價格與匯率（同日期自動覆蓋）
+- 歷史回補：CLI 一次補齊每日收盤價與歷史匯率，讓 `?date=` 回溯估值生效（只補缺漏，手動值不覆蓋）
 - 提醒：缺價格或匯率時會標示並以成本／1 換算
 
 ## 技術棧
@@ -43,7 +44,7 @@ backend/
     services/irr.py       總資產 XIRR（年／月／自訂期間）
     services/cashflow.py  現金流與淨額規則（API 與計算共用）
     api/                 REST endpoints
-    cli.py               init-db / seed-demo / reset-db
+    cli.py               init-db / seed-demo / reset-db / update-market / backfill-market
   tests/test_portfolio.py 回歸測試
   tests/test_reports.py   報表回歸測試
   tests/test_irr.py       IRR 回歸測試
@@ -169,6 +170,35 @@ cd backend
 
 回傳摘要包含 `prices`（新增／更新／略過／總數）、`fx_rates`（新增／更新／略過／總數）、`errors` 與 `updated_at`。
 
+### 歷史資料回補
+
+回溯估值需要歷史每日價格與匯率。回補只寫入既有 `prices` / `fx_rates` 資料表，**不需 migration，也不改 API 或前端**；完成後 `/api/portfolio/summary?date=YYYY-MM-DD` 就會自動取用對應日期的資料。
+
+```powershell
+cd backend
+
+# 預設：最早交易日期 ～ 今天（目前 2010-04-27 ～ 2026-11-29）
+..\.venv\Scripts\python.exe -m flask --app run.py backfill-market
+
+# 指定範圍
+..\.venv\Scripts\python.exe -m flask --app run.py backfill-market --from 2020-01-01 --to 2026-11-29
+
+# 覆蓋同日期既有資料（預設只補缺漏）
+..\.venv\Scripts\python.exe -m flask --app run.py backfill-market --overwrite
+```
+
+回補規則：
+
+- 只處理 `is_active` 的股票與 ETF，與「市場資料自動更新」相同。
+- 價格統一用 Yahoo Finance chart endpoint 抓 `period1/period2&interval=1d`：台股自動補 `.TW`（上市）／`.TWO`（上櫃），倫敦交易所補 `.L`。
+- **分割還原**：Yahoo 的 `close` 是分割調整後價格；回補會讀取 `events.splits`，把分割日**之前**的收盤價乘回分割比例，才能與流水帳的原始股數／成本對帳（例如 AAPL 2020-08-28 帳上買價 501.31，Yahoo 調整後 `close` 約 108，需乘回 4 倍）。分割日當天與之後不調整。
+- 匯率用 Frankfurter v2 `/v2/rates?from=&to=&base=USD&quotes=...`，以年切塊逐段抓取；單一年份失敗不影響其他年份。
+- 預設**只補缺漏**：同日期已有列（包含手動輸入）一律保留，`source` 不變；只有 `--overwrite` 才會以回補來源覆蓋。可安全重跑補缺口。
+- 單一標的或單一年份失敗只記入 `errors` 並繼續，最後統一 commit；失敗時 rollback。
+- 輸出摘要含 `from` / `to` / `overwrite`、`prices`、`fx_rates`（各含 `added` / `updated` / `existing` / `skipped` / `total` / `skipped_items`）與 `errors`。
+
+> 注意：Yahoo 與 Frankfurter 都是第三方來源，所得價格／匯率僅供參考；回補時間約數分鐘（31 檔標的 + 每年一段匯率），中斷後重跑即可補齊缺漏。
+
 ## 測試
 
 ```powershell
@@ -178,21 +208,20 @@ cd backend
 
 ## 建議的下一步
 
-1. **歷史回補**：抓取並儲存歷史收盤價，支援任意日期的淨值走勢。
-2. **每日排程**：用 Windows 工作排程定時執行 `flask update-market`。
-3. **淨值走勢**：用歷史價格重算每日總資產，畫折線圖。
-4. **報酬率**：TWR、與基準指數比較（XIRR 已完成）。
-5. **債券分析**：YTM、存續期間、到期現金流表。
-6. **CSV 匯入匯出**：從券商對帳單批次匯入、備份。
-7. **交易複製 / 批次編輯**：快速輸入相似交易。
-8. **目標配置**：設定目標比例，計算再平衡建議。
-9. **登入與加密**：若要放到雲端或手機存取。
+1. **每日排程**：用 Windows 工作排程定時執行 `flask update-market`。
+2. **淨值走勢**：用歷史價格重算每日總資產，畫折線圖。
+3. **報酬率**：TWR、與基準指數比較（XIRR 已完成）。
+4. **債券分析**：YTM、存續期間、到期現金流表。
+5. **CSV 匯入匯出**：從券商對帳單批次匯入、備份。
+6. **交易複製 / 批次編輯**：快速輸入相似交易。
+7. **目標配置**：設定目標比例，計算再平衡建議。
+8. **登入與加密**：若要放到雲端或手機存取。
 
 ## 注意事項
 
 - 目前沒有登入機制，設計為本機單人使用。
 - 所有資料在 `backend/data/app.db`，備份直接複製這個檔案即可。
-- 價格與匯率可自動更新，但只抓最近交易日；過去日期若沒有歷史價格，仍會以平均成本估值。
+- 「市場資料自動更新」只抓最近交易日；過去日期若沒有歷史價格，仍會以平均成本估值。需要補歷史時請執行 `flask backfill-market`。
 - `db.create_all()` 不會修改既有資料表。升級既有 DB 時請確認 `transactions` 已有 `cash_account_id`；沒有就執行：
   ```sql
   ALTER TABLE transactions ADD COLUMN cash_account_id INTEGER REFERENCES accounts(id);

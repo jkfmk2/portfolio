@@ -13,6 +13,16 @@ def register_cli(app) -> None:
     app.cli.add_command(seed_demo)
     app.cli.add_command(reset_db)
     app.cli.add_command(update_market)
+    app.cli.add_command(backfill_market)
+
+
+def _cli_date(value: str | None, option: str) -> date | None:
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise click.BadParameter("日期格式須為 YYYY-MM-DD", param_hint=option) from None
 
 
 @click.command("init-db")
@@ -148,6 +158,43 @@ def update_market() -> None:
         f"prices {prices['added']} added / {prices['updated']} updated, "
         f"fx {fx_rates['added']} added / {fx_rates['updated']} updated, "
         f"{prices['skipped'] + fx_rates['skipped']} skipped."
+    )
+    for message in result["errors"]:
+        click.echo(f"  ! {message}", err=True)
+
+
+@click.command("backfill-market")
+@click.option("--from", "start", help="起始日期 YYYY-MM-DD；預設為最早交易日期。")
+@click.option("--to", "end", help="迄日 YYYY-MM-DD；預設為今天。")
+@click.option("--overwrite", is_flag=True, help="覆蓋同日期既有資料；預設只補缺漏。")
+@with_appcontext
+def backfill_market(start: str | None, end: str | None, overwrite: bool) -> None:
+    """Backfill historical daily prices and FX rates into the existing tables."""
+    from .models import Transaction
+    from .services.market_data import backfill_market_data
+
+    start_date = _cli_date(start, "--from") or db.session.execute(
+        db.select(db.func.min(Transaction.trade_date))
+    ).scalar()
+    if start_date is None:
+        click.echo("找不到交易紀錄，請用 --from 指定起始日期。", err=True)
+        raise SystemExit(1)
+    end_date = _cli_date(end, "--to") or date.today()
+    if start_date > end_date:
+        click.echo("--from 不可晚於 --to。", err=True)
+        raise SystemExit(1)
+
+    mode = "覆蓋既有資料" if overwrite else "只補缺漏"
+    click.echo(f"回補歷史資料：{start_date} ～ {end_date}（{mode}）...")
+    result = backfill_market_data(start_date, end_date, overwrite=overwrite)
+    prices = result["prices"]
+    fx_rates = result["fx_rates"]
+    click.echo(
+        "回補完成: "
+        f"prices {prices['added']} added / {prices['updated']} updated / "
+        f"{prices['existing']} existing / {prices['skipped']} skipped, "
+        f"fx {fx_rates['added']} added / {fx_rates['updated']} updated / "
+        f"{fx_rates['existing']} existing / {fx_rates['skipped']} skipped."
     )
     for message in result["errors"]:
         click.echo(f"  ! {message}", err=True)
