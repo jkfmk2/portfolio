@@ -106,7 +106,8 @@ npm run dev
 ```powershell
 cd backend
 ..\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
-..\.venv\Scripts\python.exe encrypt_db.py data\app.db data\app-encrypted.db --activate
+..\.venv\Scripts\python.exe db_tool.py encrypt data\app.db data\app-encrypted.db
+..\.venv\Scripts\python.exe db_tool.py activate data\app-encrypted.db
 ```
 
 依提示輸入並確認密碼（不會顯示）。請使用強密碼並安全保存；**忘記密碼將無法復原加密資料**。
@@ -122,12 +123,41 @@ Remove-Variable password
 
 以上變數只對目前 PowerShell 視窗及其子程序有效，關閉視窗後下次須重新設定。
 密碼存在程序環境中，不能防範同一使用者下可讀取該程序環境的程式。不要將密碼寫入版本控制。
-`--activate` 將加密路徑保存至 gitignored 的 `backend/data/encrypted-db.path`，
+`activate` 驗證密碼及資料庫完整性後，以原子替換將加密路徑保存至 gitignored 的 `backend/data/encrypted-db.path`，
 之後啟動時優先使用此設定，缺少密碼便拒絕啟動，不會退回明文資料庫。
 未建立此設定、也未設定 `PORTFOLIO_ENCRYPTED_DB` 時，程式仍使用原本的明文資料庫；設定後如未提供密碼、
 檔案不存在或密碼錯誤則不會正常啟動。切換後請確認帳戶、交易與總覽正確，並備份加密檔案。
 **原始 `app.db` 與既有 `.bak` 不會自動加密或刪除**；確認加密副本及其備份可用後，
 請自行決定如何安全處理這些明文檔案。加密無法保護程式執行時已解鎖的資料。
+
+#### 狀態、驗證、備份與還原
+
+以下指令從 `backend/` 執行，密碼均互動輸入，不放在指令參數中：
+
+```powershell
+# 檢查持久設定及檔案是否存在（不檢查目前運行中的程序）
+..\.venv\Scripts\python.exe db_tool.py status
+
+# 檢查密碼、SQLite 完整性與 SQLCipher 頁面驗證
+..\.venv\Scripts\python.exe db_tool.py verify data\app-encrypted.db
+
+# 建立加密備份，沿用來源密碼，完成後自動驗證
+..\.venv\Scripts\python.exe db_tool.py backup data\app-encrypted.db data\backup-20261212.db
+
+# 還原成新檔案並驗證，保留備份與目前資料庫
+..\.venv\Scripts\python.exe db_tool.py restore data\backup-20261212.db data\restored.db
+
+# 確認還原資料後切換；先停止後端，切換後以相同密碼重新啟動
+..\.venv\Scripts\python.exe db_tool.py activate data\restored.db
+```
+
+建議在停止寫入後備份。工具使用 SQLCipher 匯出，不是單純複製主檔，因此可包含
+已提交於 WAL 的資料；備份／還原結果保持加密，不會產生明文中間副本。
+目的檔案已存在時拒絕覆寫。`activate` 可獨立啟用已建立的加密副本，也可切換
+至已驗證的還原副本；驗證失敗保留原本設定。操作不會自動刪除來源或舊備份。
+請定期演練還原，重新啟動後核對帳戶、交易及總覽；將加密備份另存至獨立媒體。
+舊的 `encrypt_db.py ... --activate` 仍支援首次啟用，但若已有持久設定，會在加密前拒絕操作；
+已有設定時請使用上述獨立指令。
 
 ### 清空資料 / 重置
 
