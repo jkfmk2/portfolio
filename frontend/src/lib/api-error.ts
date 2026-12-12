@@ -2,7 +2,7 @@ const MESSAGES: Record<string, string> = {
   validation_error: "輸入資料不正確，請檢查欄位內容。",
   forbidden_origin: "請從允許的本機網址開啟此應用程式。",
   missing_request_header: "請求缺少必要標頭，請重新整理頁面。",
-  invalid_date: "日期格式不正確。",
+  invalid_date: "請填寫有效的 YYYY-MM-DD 日期，不可留空。",
   invalid_date_range: "開始日期不可晚於結束日期。",
   invalid_range: "開始日期不可晚於結束日期。",
   invalid_interval: "請選擇日、週或月。",
@@ -27,6 +27,29 @@ const MESSAGES: Record<string, string> = {
   transfer_fields_invalid: "配對轉帳不可指定標的或額外資金帳戶。",
 };
 
+const FIELD_LABELS: Record<string, string> = {
+  quantity: "數量", price: "成交單價", gross_amount: "金額",
+  fee: "手續費", tax: "稅額", fx_rate: "交易匯率",
+  amount: "轉出金額", to_amount: "轉入金額",
+};
+
+function validationHint(details: unknown): string | undefined {
+  if (!Array.isArray(details)) return undefined;
+  for (const detail of details) {
+    if (!detail || typeof detail !== "object") continue;
+    // Business-rule validators provide Chinese explanations; retain the generic
+    // message for unrelated schemas and never display the submitted input.
+    if (typeof detail.msg === "string" && /[\u3400-\u9fff]/.test(detail.msg)) {
+      return detail.msg.replace(/^Value error, /, "");
+    }
+    const field = Array.isArray(detail.loc) ? detail.loc.at(-1) : undefined;
+    if (typeof field === "string" && FIELD_LABELS[field]) {
+      return `${FIELD_LABELS[field]}無效或超出允許範圍，請檢查數值。`;
+    }
+  }
+  return undefined;
+}
+
 export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
   if (!value?.trim()) return undefined;
   if (/^\d+$/.test(value.trim())) {
@@ -48,7 +71,8 @@ export class ApiError extends Error {
       : status === 429 ? "請求過於頻繁，請稍後再試。"
       : status >= 500 ? "伺服器暫時無法處理請求，請稍後重試。"
       : `請求失敗（HTTP ${status}），請檢查輸入或重新載入。`;
-    super((code && MESSAGES[code]) || fallback);
+    super((code === "validation_error" && validationHint(details))
+      || (code && MESSAGES[code]) || fallback);
     this.name = "ApiError";
     this.status = status;
     this.code = code;

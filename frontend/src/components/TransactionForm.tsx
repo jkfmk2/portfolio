@@ -193,9 +193,9 @@ export default function TransactionForm({
       type,
       trade_date: tradeDate,
       quantity: showUnits ? Number(quantity || 0) : 0,
-      price: showUnits ? Number(price || 0) : 0,
-      fee: Number(fee || 0),
-      tax: Number(tax || 0),
+      price: showUnits && type !== "split" ? Number(price || 0) : 0,
+      fee: showFees ? Number(fee || 0) : 0,
+      tax: showFees ? Number(tax || 0) : 0,
       currency,
       note: note || null,
     };
@@ -353,7 +353,8 @@ export default function TransactionForm({
 
       {showUnits ? (
         <div className="grid grid-cols-2 gap-3">
-          <Field label={type === "split" ? "新增股數" : "數量"}>
+          <Field label={type === "split" ? "增減股數" : "數量"}
+            hint={type === "split" ? "正數增加股數，負數表示反向分割減少股數；不可為零。" : undefined}>
             <Input
               type="number"
               inputMode="decimal"
@@ -363,7 +364,7 @@ export default function TransactionForm({
               onChange={(e) => setQuantity(e.target.value)}
             />
           </Field>
-          <Field label={type === "split" ? "分割比例價格（通常 0）" : "成交單價"}>
+          {type !== "split" ? <Field label="成交單價">
             <Input
               type="number"
               inputMode="decimal"
@@ -372,7 +373,7 @@ export default function TransactionForm({
               value={price}
               onChange={(e) => setPrice(e.target.value)}
             />
-          </Field>
+          </Field> : null}
         </div>
       ) : null}
 
@@ -420,7 +421,7 @@ export default function TransactionForm({
 
       {showFees ? (
         <div className="grid grid-cols-2 gap-3">
-          <Field label="手續費">
+          <Field label="手續費" hint="可填負數記錄折讓或沖銷。">
             <Input
               type="number"
               inputMode="decimal"
@@ -430,7 +431,7 @@ export default function TransactionForm({
               onChange={(e) => setFee(e.target.value)}
             />
           </Field>
-          <Field label="稅費">
+          <Field label="稅費" hint="可填負數記錄退稅或沖銷。">
             <Input
               type="number"
               inputMode="decimal"

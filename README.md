@@ -223,9 +223,11 @@ API 僅供本機使用；除 CORS 預檢（`OPTIONS`）外，所有請求都必�
 
 `/api/portfolio/summary` 支援 `?date=YYYY-MM-DD` 回溯指定日期、`?base=USD` 切換計價幣別、`?account_id=1` 只看單一帳戶。交易列表的 `?account_id=1` 會同時比對證券帳戶與資金帳戶；另有 `?cash_account_id=1` 只看資金帳戶。`allocation_by_class` 依資產屬性（股票／債券／現金／其他）統計：股票、債券、現金標的由 `asset_type` 決定，ETF 則取標的的 `asset_class`（`stock|bond|cash|other`，未設定視為股票）。`allocation_by_exposure` 依曝險幣別（`exposure_currency`，未設定時同 `currency`）統計；`allocation_by_currency` 與 `totals_by_currency` 仍以計價／交易幣別計算。`allocation_by_region` 只統計資產屬性為股票的持倉（`region`，未設定時依 `market`），`pct` 以股票市值合計（`stock_value`）為分母。`holdings` 為逐帳戶部位，`holdings_aggregated` 為同一標的跨帳戶合併後的部位（供總覽持倉明細使用）。
 
-`/api/portfolio/history` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（`to` 預設今天）、`?base=USD` 與 `?interval=day|week|month`（預設 `day`）；一律以所有帳戶總資產計算，不支援 `account_id`。省略 `from` 代表從最早交易日開始，比最早交易日更早的 `from` 也會自動調到最早交易日。週／月以該週／月最後一天取樣；日期格式錯誤回 `invalid_date`，`interval` 錯誤回 `invalid_interval`，`from > to` 回 `invalid_range`。回傳 `from`、`to`、`base_currency`、`interval`、`points`（`date`、`total_value`、`securities_value`、`cash_value`）與 `warnings`。
+`/api/portfolio/history` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（`to` 預設今天）、`?base=USD` 與 `?interval=day|week|month`（預設 `day`）；一律以所有帳戶總資產計算，不支援 `account_id`。省略 `from` 代表從最早交易日開始，比最早交易日更早的 `from` 也會自動調到最早交易日。週／月以該週／月最後一天取樣；日期格式錯誤回 `invalid_date`，`interval` 錯誤回 `invalid_interval`，`from > to` 回 `invalid_date_range`。回傳 `from`、`to`、`base_currency`、`interval`、`points`（`date`、`total_value`、`securities_value`、`cash_value`）與 `warnings`。
 
-為避免過度耗用資源，歷史走勢按實際資料範圍限制為最多 100 × 366 天，
+所有 API 日期只接受有效的 `YYYY-MM-DD` 日曆日期；省略有預設值的查詢參數才會套用預設，明確傳入空字串不會被忽略。交易列表的 `start > end`、歷史走勢及報表的 `from > to` 都回 `invalid_date_range`。
+
+為避免過度耗用資源，歷史走勢的指定期間與實際資料範圍都限制為最多 100 × 366 天，
 日取樣最多 10 × 366 天；收入及 IRR 報表最多 100 × 366 天。超出限制回
 `date_range_too_large`；API 請求本文上限為 1 MiB。同一後端程序不會同時執行兩個
 市場更新，重疊請求回 `market_update_in_progress`（429）；此限制不跨程序。
@@ -234,6 +236,18 @@ API 僅供本機使用；除 CORS 預檢（`OPTIONS`）外，所有請求都必�
 超額回 `reports_busy`（429）。冷卻與併發回應包含 `Retry-After` 秒數。
 
 `/api/transactions/transfer` 接受 `{ "from_account_id": 1, "to_account_id": 2, "trade_date": "YYYY-MM-DD", "amount": 1000, "to_amount": 30000, "note": "選填" }`；`amount` 必須大於 0，兩帳戶不可相同。同幣別時可省略 `to_amount`；不同幣別時必填，否則回 `to_amount_required`。成功回傳 `{ "transactions": [轉出, 轉入] }`。`PATCH /api/transactions/transfer/:group_id` 接受相同欄位並一次更新兩筆；群組不存在回 `transfer_group_not_found`。交易列表可用 `?transfer_group_id=<group_id>` 取出整個轉帳群。
+
+交易數值規則：
+
+- 買賣數量與單價至少 `0.000001`，金額至少 `0.0001`。未指定買賣金額時仍由數量 × 單價計算，計算結果也會驗證。
+- 股利、利息、存提及轉帳金額至少 `0.0001`；現金類交易的數量與單價須為零。
+- 股票分割以正數增加股數、負數記錄反向分割，增減股數絕對值至少 `0.000001`；單價、金額、手續費與稅額須為零。
+- 手續費與稅額可為負數，以記錄折讓、退稅或沖銷。獨立的手續費／稅費交易可用負金額記錄退費；金額、手續費、稅額至少有一項絕對值達 `0.0001`。
+- 轉帳不帶手續費或稅額，需要時另記費用／退費交易。
+- 數量與單價絕對值須小於 `10^14`；金額、手續費與稅額絕對值須小於 `10^16`；交易匯率至少 `0.00000001` 且小於 `10^10`。拒絕 NaN／Infinity。小數仍依既有資料庫欄位精度儲存，不要求輸入為整數。
+- `PATCH` 會驗證合併後的完整交易，失敗時不寫入部分變更或修改轉帳另一腿。必填欄位不能設為 `null`；不變更時省略欄位，`note`、`external_id` 等選填欄位仍可清空。
+
+數值錯誤回 HTTP 400、`validation_error` 及 `details`；日期錯誤回 HTTP 400、`invalid_date`。報表自訂期間缺少日期、倒置或超過上限時，前端直接顯示提示，不送出查詢。
 
 `/api/reports/income` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（預設今年 1/1～今天）、`?base=USD` 與 `?account_id=1`；`from > to` 或日期格式錯誤會回 400。回傳 `totals`、逐月 `buckets`、`realized`（已實現損益明細）與 `income`（股息／利息明細），以及缺匯率等 `warnings`。
 

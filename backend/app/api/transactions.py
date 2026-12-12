@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
 
 from flask import Blueprint, jsonify, request
 from sqlalchemy import or_
@@ -9,6 +8,7 @@ from sqlalchemy import or_
 from ..extensions import db
 from ..models import Account, Instrument, Transaction
 from ..schemas import TransactionIn, TransactionUpdate, TransferIn
+from ..validation import query_date
 from .common import apply_fields, error, get_json, parse
 
 bp = Blueprint("transactions", __name__, url_prefix="/transactions")
@@ -67,12 +67,9 @@ def _update_transfer_leg(txn: Transaction, legs: list[Transaction], changes: dic
         return error("transfer_type_immutable", 400)
     if changes.get("instrument_id") is not None or changes.get("cash_account_id") is not None:
         return error("transfer_fields_invalid", 400)
-
-    # Nulls on required fields mean "unchanged" here; the frontend sends full
-    # payloads when editing, so only explicit values matter.
-    for key in ("account_id", "trade_date", "gross_amount", "currency"):
-        if changes.get(key) is None:
-            changes.pop(key, None)
+    _, err = _validate_update(txn, changes)
+    if err:
+        return err
 
     account_id = changes.get("account_id", txn.account_id)
     account = db.session.get(Account, account_id)
@@ -109,17 +106,24 @@ def _update_transfer_leg(txn: Transaction, legs: list[Transaction], changes: dic
     return jsonify(txn.to_dict())
 
 
-def _parse_date(value: str | None) -> date | None:
-    if not value:
-        return None
-    try:
-        return date.fromisoformat(value)
-    except ValueError:
-        return None
+def _validate_update(txn: Transaction, changes: dict):
+    """Validate the final row before mutating either it or a transfer sibling."""
+    merged = {name: getattr(txn, name) for name in TransactionIn.model_fields}
+    merged.update(changes)
+    if "gross_amount" not in changes and merged["type"] in ("buy", "sell"):
+        merged["gross_amount"] = None
+    return parse(TransactionIn, merged)
 
 
 @bp.get("")
 def list_transactions():
+    try:
+        start = query_date(request.args.get("start"))
+        end = query_date(request.args.get("end"))
+    except ValueError:
+        return error("invalid_date", 400)
+    if start is not None and end is not None and start > end:
+        return error("invalid_date_range", 400)
     query = Transaction.query
 
     account_id = request.args.get("account_id", type=int)
@@ -140,10 +144,8 @@ def list_transactions():
     txn_type = request.args.get("type")
     if txn_type:
         query = query.filter(Transaction.type == txn_type)
-    start = _parse_date(request.args.get("start"))
     if start:
         query = query.filter(Transaction.trade_date >= start)
-    end = _parse_date(request.args.get("end"))
     if end:
         query = query.filter(Transaction.trade_date <= end)
 
@@ -294,6 +296,10 @@ def update_transaction(txn_id: int):
     final_instrument_id = changes.get("instrument_id", txn.instrument_id)
     if final_type in TRADE_TYPES and final_instrument_id is None:
         return error("instrument_required_for_trade", 400)
+
+    _, err = _validate_update(txn, changes)
+    if err:
+        return err
 
     apply_fields(txn, changes)
     # Cash accounts only make sense for transactions that reference an instrument.

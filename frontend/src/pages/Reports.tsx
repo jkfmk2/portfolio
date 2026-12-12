@@ -8,9 +8,10 @@ import {
   NET_WORTH_PRESETS,
   netWorthPresetRange,
   presetRange,
+  reportRangeError,
 } from "../lib/report-range";
 import { fmtDate } from "../lib/format";
-import { Button, Card, Input, PageHeader, Select, cn } from "../components/ui";
+import { Button, Card, ErrorBanner, Input, PageHeader, Select, cn } from "../components/ui";
 import IncomeReportView from "../components/reports/IncomeReportView";
 import IrrReportView from "../components/reports/IrrReportView";
 import NetWorthView from "../components/reports/NetWorthView";
@@ -53,6 +54,10 @@ export default function Reports() {
   const netRange = useMemo(
     () => netWorthPresetRange(netPreset, netCustomFrom, netCustomTo),
     [netPreset, netCustomFrom, netCustomTo],
+  );
+  const rangeError = reportRangeError(
+    tab === "netWorth" ? netRange : range,
+    tab === "netWorth" && interval === "day",
   );
 
   const accountLabel = accountId
@@ -200,7 +205,7 @@ export default function Reports() {
           </div>
         ) : null}
 
-        <p className="mt-3 text-xs text-slate-400">
+        {!rangeError ? <p className="mt-3 text-xs text-slate-400">
           {tab === "netWorth" ? (
             <>
               {netRange.from ? fmtDate(netRange.from) : "最早交易日"} ～ {fmtDate(netRange.to)} ·
@@ -212,10 +217,10 @@ export default function Reports() {
               {tab === "irr" ? "所有帳戶・總資產" : accountLabel}
             </>
           )}
-        </p>
+        </p> : null}
       </Card>
 
-      {tab === "income" ? (
+      {rangeError ? <ErrorBanner message={rangeError} /> : tab === "income" ? (
         <IncomeReportView
           range={range}
           accountId={accountId ? Number(accountId) : undefined}

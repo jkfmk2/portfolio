@@ -25,10 +25,12 @@ def parse(model: type[BaseModel], data):
     try:
         return model.model_validate(data or {}), None
     except ValidationError as exc:
+        details = exc.errors(include_url=False, include_context=False)
         return None, error(
-            "validation_error",
+            "invalid_date" if any(item["type"] == "invalid_date" for item in details)
+            else "validation_error",
             400,
-            exc.errors(include_url=False, include_context=False),
+            details,
         )
 
 

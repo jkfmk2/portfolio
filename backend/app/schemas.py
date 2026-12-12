@@ -1,13 +1,27 @@
 from __future__ import annotations
 
 from datetime import date
+from math import isclose
+from typing import Annotated
 
-from pydantic import BaseModel as PydanticBaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel as PydanticBaseModel, BeforeValidator, ConfigDict, Field,
+    field_validator, model_validator,
+)
 
 from .models import ACCOUNT_TYPES, ASSET_CLASSES, ASSET_TYPES, REGIONS, TXN_TYPES
+from .services.cashflow import gross_amount
+from .validation import parse_date
 
 AssetType = str
 TxnType = str
+ApiDate = Annotated[date, BeforeValidator(parse_date)]
+# Exclusive upper bounds match the integer capacity of the Numeric columns.
+Units = Annotated[float, Field(gt=-1e14, lt=1e14)]
+Price = Annotated[float, Field(ge=0, lt=1e14)]
+Money = Annotated[float, Field(gt=-1e16, lt=1e16)]
+PositiveMoney = Annotated[float, Field(ge=0.0001, lt=1e16)]
+Rate = Annotated[float, Field(ge=0.00000001, lt=1e10)]
 
 
 class BaseModel(PydanticBaseModel):
@@ -73,8 +87,8 @@ class InstrumentIn(BaseModel):
     face_value: float | None = None
     coupon_rate: float | None = None
     coupon_frequency: int | None = None
-    maturity_date: date | None = None
-    issue_date: date | None = None
+    maturity_date: ApiDate | None = None
+    issue_date: ApiDate | None = None
     isin: str | None = None
     credit_rating: str | None = None
     interest_rate: float | None = None
@@ -139,8 +153,8 @@ class InstrumentUpdate(BaseModel):
     face_value: float | None = None
     coupon_rate: float | None = None
     coupon_frequency: int | None = None
-    maturity_date: date | None = None
-    issue_date: date | None = None
+    maturity_date: ApiDate | None = None
+    issue_date: ApiDate | None = None
     isin: str | None = None
     credit_rating: str | None = None
     interest_rate: float | None = None
@@ -197,16 +211,46 @@ class TransactionIn(BaseModel):
     cash_account_id: int | None = None
     instrument_id: int | None = None
     type: str
-    trade_date: date
-    quantity: float = 0
-    price: float = 0
-    gross_amount: float | None = None
-    fee: float = 0
-    tax: float = 0
+    trade_date: ApiDate
+    quantity: Units = 0
+    price: Price = 0
+    gross_amount: Money | None = None
+    fee: Money = 0
+    tax: Money = 0
     currency: str | None = None
-    fx_rate: float | None = None
+    fx_rate: Rate | None = None
     note: str | None = None
     external_id: str | None = None
+
+    @model_validator(mode="after")
+    def check_amounts(self):
+        gross = gross_amount(self)
+        if not -1e16 < gross < 1e16:
+            raise ValueError("交易金額絕對值須小於 10^16")
+        if self.type in {"buy", "sell"}:
+            if self.quantity < 0.000001 or self.price < 0.000001:
+                raise ValueError("買賣數量與成交單價須至少為 0.000001")
+            if gross < 0.0001 and not isclose(gross, 0.0001, rel_tol=1e-12):
+                raise ValueError("買賣金額須至少為 0.0001")
+            if self.gross_amount is not None and self.gross_amount <= 0:
+                raise ValueError("指定的買賣金額須大於零")
+        elif self.type == "split":
+            if abs(self.quantity) < 0.000001:
+                raise ValueError("分割增減股數不可為零，絕對值須至少為 0.000001")
+            if any((self.price, self.gross_amount, self.fee, self.tax)):
+                raise ValueError("股票分割的單價、金額、手續費與稅額須為零")
+        else:
+            if self.quantity != 0 or self.price != 0:
+                raise ValueError("現金收支的數量與單價須為零")
+            if self.type in {"fee", "tax"}:
+                # Standalone refunds may use a negative gross, or a signed fee/tax.
+                if not any(abs(v) >= 0.0001 for v in (gross, self.fee, self.tax)):
+                    raise ValueError("費用或退費至少須有一筆非零金額")
+            elif gross < 0.0001:
+                raise ValueError("股利、利息、現金收支與轉帳金額須至少為 0.0001")
+        if self.type in {"transfer_in", "transfer_out"} and (self.fee or self.tax):
+            raise ValueError("轉帳不含手續費與稅額，請另外記錄費用或退費")
+        return self
 
     @field_validator("type")
     @classmethod
@@ -226,11 +270,11 @@ class TransferIn(BaseModel):
 
     from_account_id: int
     to_account_id: int
-    trade_date: date
-    amount: float = Field(gt=0)
+    trade_date: ApiDate
+    amount: PositiveMoney
     # Required when the two accounts use different currencies: the amount
     # credited to the target account after conversion.
-    to_amount: float | None = Field(default=None, gt=0)
+    to_amount: PositiveMoney | None = None
     note: str | None = None
 
 
@@ -239,16 +283,28 @@ class TransactionUpdate(BaseModel):
     cash_account_id: int | None = None
     instrument_id: int | None = None
     type: str | None = None
-    trade_date: date | None = None
-    quantity: float | None = None
-    price: float | None = None
-    gross_amount: float | None = None
-    fee: float | None = None
-    tax: float | None = None
+    trade_date: ApiDate | None = None
+    quantity: Units | None = None
+    price: Price | None = None
+    gross_amount: Money | None = None
+    fee: Money | None = None
+    tax: Money | None = None
     currency: str | None = None
-    fx_rate: float | None = None
+    fx_rate: Rate | None = None
     note: str | None = None
     external_id: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_required_nulls(cls, values):
+        if isinstance(values, dict):
+            for key in (
+                "account_id", "type", "trade_date", "quantity", "price",
+                "gross_amount", "fee", "tax", "currency", "fx_rate",
+            ):
+                if key in values and values[key] is None:
+                    raise ValueError(f"{key} 不可為 null；不變更時請省略欄位")
+        return values
 
     @field_validator("type")
     @classmethod
@@ -265,7 +321,7 @@ class TransactionUpdate(BaseModel):
 
 class PriceIn(BaseModel):
     instrument_id: int
-    date: date
+    date: ApiDate
     close: float = Field(gt=0)
     currency: str | None = None
     source: str = "manual"
@@ -279,7 +335,7 @@ class PriceIn(BaseModel):
 class FxRateIn(BaseModel):
     base_currency: str
     quote_currency: str
-    date: date
+    date: ApiDate
     rate: float = Field(gt=0)
     source: str = "manual"
 
