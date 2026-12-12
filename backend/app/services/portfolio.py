@@ -31,6 +31,7 @@ from ..models import (
     Price,
     Transaction,
     instrument_asset_class,
+    instrument_exposure_currency,
 )
 from .cashflow import CASH_INCOME, cash_flow, funding_account_id, gross_amount
 from .positions import apply_txn, new_state
@@ -317,6 +318,7 @@ def build_portfolio(
         unrealized_by_currency[currency] += unrealized
 
         asset_class = instrument_asset_class(instrument)
+        exposure_currency = instrument_exposure_currency(instrument)
         holdings.append(
             {
                 "account_id": holding_account_id,
@@ -330,6 +332,7 @@ def build_portfolio(
                 "asset_class_label": ASSET_CLASS_LABELS.get(asset_class, asset_class),
                 "market": instrument.market,
                 "currency": instrument.currency,
+                "exposure_currency": exposure_currency,
                 "quantity": round(quantity, 6),
                 "avg_cost": round(state["avg_cost"], 6),
                 "price": round(price, 6),
@@ -392,14 +395,17 @@ def build_portfolio(
 
     by_class: dict[str, float] = defaultdict(float)
     by_currency: dict[str, float] = defaultdict(float)
+    by_exposure: dict[str, float] = defaultdict(float)
     by_account: dict[str, float] = defaultdict(float)
     for holding in holdings:
         by_class[holding["asset_class"]] += holding["market_value_base"]
         by_currency[holding["currency"]] += holding["market_value_base"]
+        by_exposure[holding["exposure_currency"]] += holding["market_value_base"]
         by_account[holding["account_name"] or "-"] += holding["market_value_base"]
     for position in cash_positions:
         by_class["cash"] += position["value_base"]
         by_currency[position["currency"]] += position["value_base"]
+        by_exposure[position["currency"]] += position["value_base"]
         by_account[position["account_name"] or "-"] += position["value_base"]
 
     def slices(data: dict[str, float], labels: dict[str, str] | None = None) -> list[dict]:
@@ -466,6 +472,7 @@ def build_portfolio(
         "cash_positions": cash_positions,
         "allocation_by_class": slices(by_class, ASSET_CLASS_LABELS),
         "allocation_by_currency": slices(by_currency),
+        "allocation_by_exposure": slices(by_exposure),
         "allocation_by_account": slices(by_account),
         "warnings": warnings,
     }

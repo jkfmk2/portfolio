@@ -33,6 +33,7 @@ export interface Instrument {
   asset_class: AssetClass | null;
   asset_class_label: string;
   currency: string;
+  exposure_currency: string | null;
   market: string;
   exchange: string | null;
   face_value: number | null;
@@ -94,6 +95,7 @@ export interface Holding {
   asset_class_label: string;
   market: string;
   currency: string;
+  exposure_currency: string;
   quantity: number;
   avg_cost: number;
   price: number;
@@ -162,6 +164,7 @@ export interface PortfolioSummary {
   cash_positions: CashPosition[];
   allocation_by_class: AllocationSlice[];
   allocation_by_currency: AllocationSlice[];
+  allocation_by_exposure: AllocationSlice[];
   allocation_by_account: AllocationSlice[];
   warnings: string[];
 }

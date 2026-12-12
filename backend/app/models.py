@@ -76,6 +76,15 @@ def instrument_asset_class(instrument: "Instrument") -> str:
     return instrument.asset_type
 
 
+def instrument_exposure_currency(instrument: "Instrument") -> str:
+    """Economic currency exposure; defaults to the trading currency.
+
+    A TWD-listed ETF tracking a USD index is priced and settled in TWD but its
+    assets are USD, so it can override this without changing valuation.
+    """
+    return instrument.exposure_currency or instrument.currency
+
+
 def _value(v):
     if isinstance(v, Decimal):
         return float(v)
@@ -127,6 +136,8 @@ class Instrument(SerializerMixin, db.Model):
     # Optional allocation override; only meaningful for ETFs (equity/bond/cash/other).
     asset_class: Mapped[str | None] = mapped_column(String(20))
     currency: Mapped[str] = mapped_column(String(3), default="TWD", nullable=False)
+    # Economic currency exposure; NULL means the trading currency above.
+    exposure_currency: Mapped[str | None] = mapped_column(String(3))
     market: Mapped[str] = mapped_column(String(16), default="TW", nullable=False)
     exchange: Mapped[str | None] = mapped_column(String(32))
     # Bond specific

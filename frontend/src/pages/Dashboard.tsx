@@ -208,11 +208,11 @@ export default function Dashboard() {
         </Card>
 
         <Card className="lg:col-span-2">
-          <CardHeader title="幣別曝險" subtitle="佔總資產比例（依基準幣別換算）" />
+          <CardHeader title="幣別曝險" subtitle="依曝險幣別，佔總資產比例（以基準幣別換算）" />
           <div className="h-44 px-2 pt-4">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart
-                data={s.allocation_by_currency}
+                data={s.allocation_by_exposure}
                 layout="vertical"
                 margin={{ top: 0, right: 56, bottom: 0, left: 8 }}
               >
@@ -253,6 +253,9 @@ export default function Dashboard() {
               </BarChart>
             </ResponsiveContainer>
           </div>
+          <p className="px-5 pb-3 text-[10px] text-slate-400">
+            跨境 ETF（如 00662）以曝險幣別計入；交易與成本仍以計價幣別計算。
+          </p>
           <div className="border-t border-slate-100 px-5 py-4">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-medium text-slate-500">已實現 / 收益</p>
@@ -331,7 +334,11 @@ export default function Dashboard() {
                     </td>
                     <td className="tabular px-3 py-3 text-right text-slate-600">
                       {fmtPrice(h.avg_cost)}
-                      <span className="ml-1 text-[10px] text-slate-400">{h.currency}</span>
+                      <span className="ml-1 text-[10px] text-slate-400">
+                        {h.exposure_currency !== h.currency
+                          ? `${h.currency}→${h.exposure_currency}`
+                          : h.currency}
+                      </span>
                     </td>
                     <td className="tabular px-3 py-3 text-right text-slate-600">
                       {fmtPrice(h.price)}

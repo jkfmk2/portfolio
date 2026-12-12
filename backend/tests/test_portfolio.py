@@ -431,6 +431,39 @@ def test_allocation_uses_asset_class(app):
         }
 
 
+def test_currency_exposure_uses_exposure_currency(app):
+    with app.app_context():
+        account = Account(name="A", currency="TWD")
+        twd_etf = Instrument(
+            symbol="00662", name="NASDAQ", asset_type="etf", currency="TWD",
+            exposure_currency="USD", market="TW",
+        )
+        twd_stock = Instrument(
+            symbol="2330", name="TSMC", asset_type="stock", currency="TWD", market="TW"
+        )
+        db.session.add_all([account, twd_etf, twd_stock])
+        db.session.commit()
+
+        db.session.add_all(
+            [
+                _txn(account, type="deposit", trade_date=date(2024, 1, 1), gross_amount=1_500),
+                _txn(account, twd_etf, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=100, gross_amount=1_000),
+                _txn(account, twd_stock, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=50, gross_amount=500),
+            ]
+        )
+        db.session.commit()
+
+        portfolio = build_portfolio(date(2024, 12, 31), "TWD")
+        exposure = {s["key"]: s["value"] for s in portfolio["allocation_by_exposure"]}
+        trading = {s["key"]: s["value"] for s in portfolio["allocation_by_currency"]}
+
+        assert exposure == {"USD": pytest.approx(1_000), "TWD": pytest.approx(500)}
+        assert trading == {"TWD": pytest.approx(1_500)}
+        assert portfolio["totals_by_currency"]["TWD"]["securities_value"] == pytest.approx(1_500)
+        by_symbol = {h["symbol"]: h["exposure_currency"] for h in portfolio["holdings"]}
+        assert by_symbol == {"00662": "USD", "2330": "TWD"}
+
+
 def test_api_edit_transaction(app):
     client = app.test_client()
     account = client.post("/api/accounts", json={"name": "A", "currency": "TWD"}).get_json()

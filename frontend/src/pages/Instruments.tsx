@@ -31,6 +31,7 @@ const EMPTY = {
   asset_type: "stock" as AssetType,
   asset_class: "stock" as AssetClass,
   currency: "TWD",
+  exposure_currency: "",
   market: "TW",
   exchange: "",
   face_value: "",
@@ -56,6 +57,7 @@ function toForm(i: Instrument): FormState {
     asset_type: i.asset_type,
     asset_class: i.asset_class ?? "stock",
     currency: i.currency,
+    exposure_currency: i.exposure_currency ?? "",
     market: i.market,
     exchange: i.exchange ?? "",
     face_value: numberText(i.face_value),
@@ -122,6 +124,8 @@ export default function Instruments() {
       asset_type: form.asset_type,
       asset_class: form.asset_type === "etf" ? form.asset_class : null,
       currency: form.currency,
+      exposure_currency:
+        form.asset_type === "cash" ? null : form.exposure_currency || null,
       market: form.market,
       exchange: form.exchange || null,
       note: form.note || null,
@@ -210,7 +214,14 @@ export default function Instruments() {
                       <Badge tone={i.asset_class ?? i.asset_type}>{i.asset_class_label}</Badge>
                     </td>
                     <td className="px-3 py-3 text-slate-600">{i.market || "—"}</td>
-                    <td className="px-3 py-3 text-slate-600">{i.currency}</td>
+                    <td className="px-3 py-3 text-slate-600">
+                      {i.currency}
+                      {i.exposure_currency && i.exposure_currency !== i.currency ? (
+                        <span className="ml-1 text-[10px] text-slate-400">
+                          曝險 {i.exposure_currency}
+                        </span>
+                      ) : null}
+                    </td>
                     <td className="px-3 py-3 text-xs text-slate-500">
                       {i.asset_type === "bond" ? (
                         <>
@@ -291,7 +302,7 @@ export default function Instruments() {
             </Field>
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3">
             <Field label="類型">
               <Select
                 value={form.asset_type}
@@ -322,6 +333,21 @@ export default function Instruments() {
                 ))}
               </Select>
             </Field>
+            {form.asset_type !== "cash" ? (
+              <Field label="曝險幣別" hint="經濟曝險；留空表示同計價幣別。">
+                <Select
+                  value={form.exposure_currency}
+                  onChange={(e) => set("exposure_currency", e.target.value)}
+                >
+                  <option value="">同計價幣別</option>
+                  {meta?.currencies.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            ) : null}
           </div>
 
           {form.asset_type === "etf" ? (

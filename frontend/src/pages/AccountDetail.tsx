@@ -265,11 +265,19 @@ export default function AccountDetail() {
                     </td>
                     <td className="tabular px-2 py-3 text-right text-slate-600 sm:px-3">
                       {fmtPrice(h.avg_cost)}
-                      <span className="ml-1 text-[10px] text-slate-400">{h.currency}</span>
+                      <span className="ml-1 text-[10px] text-slate-400">
+                        {h.exposure_currency !== h.currency
+                          ? `${h.currency}→${h.exposure_currency}`
+                          : h.currency}
+                      </span>
                     </td>
                     <td className="tabular px-2 py-3 text-right text-slate-600 sm:px-3">
                       {fmtPrice(h.price)}
-                      <span className="ml-1 text-[10px] text-slate-400">{h.currency}</span>
+                      <span className="ml-1 text-[10px] text-slate-400">
+                        {h.exposure_currency !== h.currency
+                          ? `${h.currency}→${h.exposure_currency}`
+                          : h.currency}
+                      </span>
                     </td>
                     <td className="tabular px-2 py-3 text-right text-slate-700 sm:px-3">
                       <p>{fmtMoney(h.cost_basis_base, currency)}</p>

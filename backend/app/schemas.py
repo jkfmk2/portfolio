@@ -62,6 +62,7 @@ class InstrumentIn(BaseModel):
     asset_type: str = "stock"
     asset_class: str | None = None
     currency: str = "TWD"
+    exposure_currency: str | None = None
     market: str = "TW"
     exchange: str | None = None
     face_value: float | None = None
@@ -94,6 +95,16 @@ class InstrumentIn(BaseModel):
     def up(cls, v: str) -> str:
         return v.upper()
 
+    @field_validator("exposure_currency")
+    @classmethod
+    def up_exposure(cls, v: str | None) -> str | None:
+        if not v:
+            return None
+        v = v.upper()
+        if len(v) != 3:
+            raise ValueError("exposure_currency must be a 3-letter code")
+        return v
+
     @field_validator("market")
     @classmethod
     def up_market(cls, v: str) -> str:
@@ -106,6 +117,7 @@ class InstrumentUpdate(BaseModel):
     asset_type: str | None = None
     asset_class: str | None = None
     currency: str | None = None
+    exposure_currency: str | None = None
     market: str | None = None
     exchange: str | None = None
     face_value: float | None = None
@@ -137,6 +149,16 @@ class InstrumentUpdate(BaseModel):
     @classmethod
     def up(cls, v: str | None) -> str | None:
         return _upper(v)
+
+    @field_validator("exposure_currency")
+    @classmethod
+    def up_exposure(cls, v: str | None) -> str | None:
+        if not v:
+            return None
+        v = v.upper()
+        if len(v) != 3:
+            raise ValueError("exposure_currency must be a 3-letter code")
+        return v
 
     @field_validator("market")
     @classmethod

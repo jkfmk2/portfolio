@@ -17,7 +17,7 @@
 - IRR 報表：以總資產計算年、月與自訂期間的年化內部報酬率（XIRR），並顯示自首次投入以來 IRR
 - 淨值走勢：報表頁以日／週／月呈現總資產變化，預設近一年，並標示期間增減（含存提款，不等於損益）
 - 多幣別：以 TWD 為基準幣別，自動用匯率換算
-- 資產配置：依資產屬性（股票／債券／現金／其他）、幣別、帳戶統計；ETF 可個別指定為債券型
+- 資產配置：依資產屬性（股票／債券／現金／其他）、曝險幣別、帳戶統計；ETF 可個別指定為債券型，跨境 ETF 可指定曝險幣別
 - 市場資料：一鍵自動更新最近交易日價格與匯率（同日期自動覆蓋）
 - 歷史回補：CLI 一次補齊每日收盤價與歷史匯率，讓 `?date=` 回溯估值生效（只補缺漏，手動值不覆蓋）
 - 提醒：缺價格或匯率時會標示並以成本／1 換算
@@ -117,6 +117,7 @@ cd backend
 - **淨收付**：買入為 `−(成交金額 + 手續費 + 稅費)`；賣出、股利、利息、存入為 `成交金額 − 手續費 − 稅費`；提出、轉出、手續費、稅費為 `−(成交金額 + 手續費 + 稅費)`。
 - **帳戶歸屬**：`account_id` 是證券／持倉帳戶；`cash_account_id` 是資金帳戶（交割戶），留空代表與證券帳戶相同。持倉記在證券帳戶，現金流記在資金帳戶。
 - **現金餘額**：各帳戶所有交易的現金流加總（買入扣款、賣出入帳、股息利息入帳、存提款），依帳戶與幣別分開累計。
+- **計價幣別 vs 曝險幣別**：`currency` 是價格、交易與現金使用的計價／交割幣別；`exposure_currency` 是經濟上的貨幣曝險（留空代表相同）。例如 00662 以 TWD 交易與計價，但底層為 USD，因此 `currency=TWD`、`exposure_currency=USD`。估值仍以計價幣別換算，只有「幣別曝險」統計改用曝險幣別。
 - **轉帳**：`POST /api/transactions/transfer` 在同一筆資料庫交易中建立轉出與轉入兩筆，失敗時兩筆都不會寫入。兩腿以 `transfer_group_id` 配對；前端編輯任一筆時會用 `?transfer_group_id=` 帶出兩腿，並呼叫 `PATCH /api/transactions/transfer/:group_id` 一次更新兩筆（兩邊帳戶、金額、日期與備註都可改）。舊的單筆 `PATCH /api/transactions/:id` 仍會同步日期與備註，同幣別時金額也一起同步，跨幣別則各自保留轉入金額；刪除任一筆會同時刪除兩筆。同幣別時兩腿金額相同；跨幣別時須提供 `to_amount`（換匯後計入轉入帳戶的金額），不會自動套用匯率。轉出／轉入帳戶的幣別決定兩腿的記帳幣別。
 - **已實現損益**：即使持倉已全部賣出仍會保留在總覽與帳戶詳情。
 - **市值** = 最新價格 × 數量；若該標的尚無價格，暫以平均成本估值並標記。
@@ -146,7 +147,7 @@ cd backend
 | GET/POST | `/api/fx-rates` | 匯率列表 / 新增或覆蓋 |
 | GET | `/api/meta` | 枚舉值、基準幣別 |
 
-`/api/portfolio/summary` 支援 `?date=YYYY-MM-DD` 回溯指定日期、`?base=USD` 切換計價幣別、`?account_id=1` 只看單一帳戶。交易列表的 `?account_id=1` 會同時比對證券帳戶與資金帳戶；另有 `?cash_account_id=1` 只看資金帳戶。`allocation_by_class` 依資產屬性（股票／債券／現金／其他）統計：股票、債券、現金標的由 `asset_type` 決定，ETF 則取標的的 `asset_class`（`stock|bond|cash|other`，未設定視為股票）。
+`/api/portfolio/summary` 支援 `?date=YYYY-MM-DD` 回溯指定日期、`?base=USD` 切換計價幣別、`?account_id=1` 只看單一帳戶。交易列表的 `?account_id=1` 會同時比對證券帳戶與資金帳戶；另有 `?cash_account_id=1` 只看資金帳戶。`allocation_by_class` 依資產屬性（股票／債券／現金／其他）統計：股票、債券、現金標的由 `asset_type` 決定，ETF 則取標的的 `asset_class`（`stock|bond|cash|other`，未設定視為股票）。`allocation_by_exposure` 依曝險幣別（`exposure_currency`，未設定時同 `currency`）統計；`allocation_by_currency` 與 `totals_by_currency` 仍以計價／交易幣別計算。
 
 `/api/portfolio/history` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（`to` 預設今天）、`?base=USD` 與 `?interval=day|week|month`（預設 `day`）；一律以所有帳戶總資產計算，不支援 `account_id`。省略 `from` 代表從最早交易日開始，比最早交易日更早的 `from` 也會自動調到最早交易日。週／月以該週／月最後一天取樣；日期格式錯誤回 `invalid_date`，`interval` 錯誤回 `invalid_interval`，`from > to` 回 `invalid_range`。回傳 `from`、`to`、`base_currency`、`interval`、`points`（`date`、`total_value`、`securities_value`、`cash_value`）與 `warnings`。
 
