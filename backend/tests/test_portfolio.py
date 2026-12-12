@@ -534,6 +534,56 @@ def test_region_defaults_to_market_but_can_be_overridden(app):
         assert region == {"tw": pytest.approx(200), "us": pytest.approx(300)}
 
 
+def test_aggregated_holdings_merge_accounts(app):
+    with app.app_context():
+        account_a = Account(name="A", currency="TWD")
+        account_b = Account(name="B", currency="TWD")
+        stock = Instrument(
+            symbol="0050", name="TW50", asset_type="etf", currency="TWD", market="TW"
+        )
+        other = Instrument(
+            symbol="2330", name="TSMC", asset_type="stock", currency="TWD", market="TW"
+        )
+        db.session.add_all([account_a, account_b, stock, other])
+        db.session.commit()
+
+        db.session.add_all(
+            [
+                _txn(account_a, type="deposit", trade_date=date(2024, 1, 1), gross_amount=100_000),
+                _txn(account_b, type="deposit", trade_date=date(2024, 1, 1), gross_amount=100_000),
+                _txn(account_a, stock, type="buy", trade_date=date(2024, 1, 2), quantity=100, price=100, gross_amount=10_000),
+                _txn(account_b, stock, type="buy", trade_date=date(2024, 1, 2), quantity=300, price=200, gross_amount=60_000),
+                _txn(account_a, other, type="buy", trade_date=date(2024, 1, 2), quantity=10, price=50, gross_amount=500),
+            ]
+        )
+        db.session.commit()
+
+        portfolio = build_portfolio(date(2024, 12, 31), "TWD")
+        aggregated = {h["symbol"]: h for h in portfolio["holdings_aggregated"]}
+
+        assert len(portfolio["holdings"]) == 3
+        assert len(portfolio["holdings_aggregated"]) == 2
+        assert set(aggregated) == {"0050", "2330"}
+
+        merged = aggregated["0050"]
+        assert merged["quantity"] == pytest.approx(400)
+        assert merged["avg_cost"] == pytest.approx(175)
+        assert merged["cost_basis"] == pytest.approx(70_000)
+        assert merged["market_value_base"] == pytest.approx(70_000)
+        assert merged["account_count"] == 2
+        assert sorted(merged["account_names"]) == ["A", "B"]
+
+        raw_total = sum(h["market_value_base"] for h in portfolio["holdings"])
+        merged_total = sum(h["market_value_base"] for h in portfolio["holdings_aggregated"])
+        assert merged_total == pytest.approx(raw_total)
+        assert aggregated["2330"]["account_count"] == 1
+
+        scoped = build_portfolio(date(2024, 12, 31), "TWD", account_id=account_a.id)
+        assert len(scoped["holdings_aggregated"]) == 2
+        assert all(h["account_count"] == 1 for h in scoped["holdings_aggregated"])
+        assert scoped["holdings_aggregated"][0]["account_names"] == ["A"]
+
+
 def test_api_instrument_region_roundtrip(app):
     client = app.test_client()
     created = client.post(

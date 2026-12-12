@@ -169,6 +169,87 @@ def latest_price(instrument_id: int, on_date: date) -> Price | None:
     )
 
 
+_AGG_COPY_FIELDS = (
+    "instrument_id",
+    "symbol",
+    "name",
+    "asset_type",
+    "asset_label",
+    "asset_class",
+    "asset_class_label",
+    "market",
+    "currency",
+    "exposure_currency",
+    "region",
+    "region_label",
+    "price",
+    "price_date",
+    "price_source",
+    "fx_rate",
+)
+_AGG_SUM_FIELDS = (
+    "quantity",
+    "market_value",
+    "cost_basis",
+    "unrealized_pnl",
+    "realized_pnl",
+    "income",
+    "market_value_base",
+    "cost_basis_base",
+    "unrealized_pnl_base",
+    "realized_pnl_base",
+    "income_base",
+)
+
+
+def _aggregate_holdings(holdings: list[dict], total_value: float) -> list[dict]:
+    """Collapse per-account positions of the same instrument into one row.
+
+    The dashboard shows one line per symbol, so quantities and amounts are
+    summed while the average cost is weighted by quantity. The unaggregated
+    ``holdings`` list stays available for account-level views.
+    """
+    groups: dict[int, dict] = {}
+    for holding in holdings:
+        aggregate = groups.get(holding["instrument_id"])
+        if aggregate is None:
+            aggregate = {key: holding[key] for key in _AGG_COPY_FIELDS}
+            aggregate.update({key: 0.0 for key in _AGG_SUM_FIELDS})
+            aggregate["_cost_times_quantity"] = 0.0
+            aggregate["account_ids"] = []
+            aggregate["account_names"] = []
+            groups[holding["instrument_id"]] = aggregate
+        for key in _AGG_SUM_FIELDS:
+            aggregate[key] += holding[key]
+        aggregate["_cost_times_quantity"] += holding["avg_cost"] * holding["quantity"]
+        aggregate["account_ids"].append(holding["account_id"])
+        aggregate["account_names"].append(holding["account_name"] or "—")
+
+    aggregated = []
+    for aggregate in groups.values():
+        total_quantity = aggregate["quantity"]
+        avg_cost = (
+            aggregate.pop("_cost_times_quantity") / total_quantity
+            if total_quantity
+            else 0.0
+        )
+        for key in _AGG_SUM_FIELDS:
+            aggregate[key] = round(aggregate[key], 6 if key == "quantity" else 2)
+        aggregate["avg_cost"] = round(avg_cost, 6)
+        cost_basis = aggregate["cost_basis"]
+        aggregate["unrealized_pnl_pct"] = (
+            round(aggregate["unrealized_pnl"] / cost_basis * 100, 2) if cost_basis else 0.0
+        )
+        aggregate["weight_pct"] = (
+            round(aggregate["market_value_base"] / total_value * 100, 2) if total_value else 0.0
+        )
+        aggregate["account_count"] = len(aggregate["account_ids"])
+        aggregated.append(aggregate)
+
+    aggregated.sort(key=lambda h: h["market_value_base"], reverse=True)
+    return aggregated
+
+
 def build_portfolio(
     as_of: date,
     base_currency: str,
@@ -484,6 +565,7 @@ def build_portfolio(
         "holdings_count": len(holdings),
         "accounts_count": 1 if account_id is not None else len(accounts),
         "holdings": holdings,
+        "holdings_aggregated": _aggregate_holdings(holdings, total_value),
         "cash_positions": cash_positions,
         "allocation_by_class": slices(by_class, ASSET_CLASS_LABELS),
         "allocation_by_currency": slices(by_currency),

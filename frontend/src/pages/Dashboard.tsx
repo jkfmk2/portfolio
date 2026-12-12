@@ -98,7 +98,11 @@ export default function Dashboard() {
     <div>
       <PageHeader
         title="資產總覽"
-        description={`截至 ${fmtDate(s.as_of)} · 共 ${s.holdings_count} 檔持倉、${s.accounts_count} 個帳戶`}
+        description={`截至 ${fmtDate(s.as_of)} · 共 ${s.holdings_aggregated.length} 檔持倉${
+          s.holdings.length !== s.holdings_aggregated.length
+            ? `（${s.holdings.length} 筆）`
+            : ""
+        }、${s.accounts_count} 個帳戶`}
       />
 
       {s.warnings.length > 0 ? (
@@ -332,14 +336,14 @@ export default function Dashboard() {
       <Card className="mt-4">
         <CardHeader
           title="持倉明細"
-          subtitle={`${s.holdings.length} 檔`}
+          subtitle={`${s.holdings_aggregated.length} 檔`}
           action={
             <span className="rounded-lg bg-slate-50 px-2 py-1 text-[11px] text-slate-500">
               市值以 {currency} 計價
             </span>
           }
         />
-        {s.holdings.length === 0 ? (
+        {s.holdings_aggregated.length === 0 ? (
           <EmptyState title="尚無持倉" description="新增一筆買入交易後，這裡會自動出現持倉。" />
         ) : (
           <div className="overflow-x-auto">
@@ -357,18 +361,24 @@ export default function Dashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
-                {s.holdings.map((h) => (
-                  <tr key={`${h.account_id}-${h.instrument_id}`} className="hover:bg-slate-50/60">
+                {s.holdings_aggregated.map((h) => (
+                  <tr key={h.instrument_id} className="hover:bg-slate-50/60">
                     <td className="px-5 py-3">
                       <p className="font-semibold text-slate-800">{h.symbol}</p>
                       <p className="mt-0.5 text-xs text-slate-400">
                         {h.name || "—"} ·{" "}
-                        <Link
-                          to={`/accounts/${h.account_id}`}
-                          className="hover:text-slate-700 hover:underline"
-                        >
-                          {h.account_name}
-                        </Link>
+                        {h.account_count === 1 ? (
+                          <Link
+                            to={`/accounts/${h.account_ids[0]}`}
+                            className="hover:text-slate-700 hover:underline"
+                          >
+                            {h.account_names[0]}
+                          </Link>
+                        ) : (
+                          <span title={h.account_names.join("、")}>
+                            {h.account_count} 個帳戶
+                          </span>
+                        )}
                       </p>
                     </td>
                     <td className="px-3 py-3">

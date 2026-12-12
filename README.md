@@ -119,6 +119,7 @@ cd backend
 - **現金餘額**：各帳戶所有交易的現金流加總（買入扣款、賣出入帳、股息利息入帳、存提款），依帳戶與幣別分開累計。
 - **計價幣別 vs 曝險幣別**：`currency` 是價格、交易與現金使用的計價／交割幣別；`exposure_currency` 是經濟上的貨幣曝險（留空代表相同）。例如 00662 以 TWD 交易與計價，但底層為 USD，因此 `currency=TWD`、`exposure_currency=USD`。估值仍以計價幣別換算，只有「幣別曝險」統計改用曝險幣別。
 - **股票地區**：`region` 是股票型部位的地區標記（`global|us|tw|jp|eu|cn|em|other`，留空依 `market` 推導：TW→台灣、US→美國、JP→日本、HK→中國、其他→其他）。地區配置只統計資產屬性為股票的持倉，分母為股票市值合計；債券與現金不列入。市值型 ETF 依實際曝險設定，例如 00662 為美國、VWRD 為全球型。
+- **總覽持倉合併**：總覽「持倉明細」以標的合併跨帳戶部位（數量、市值、成本與損益加總，均價按數量加權），一檔標的一列；帳戶頁與 `holdings` 欄位仍保留逐帳戶部位。
 - **轉帳**：`POST /api/transactions/transfer` 在同一筆資料庫交易中建立轉出與轉入兩筆，失敗時兩筆都不會寫入。兩腿以 `transfer_group_id` 配對；前端編輯任一筆時會用 `?transfer_group_id=` 帶出兩腿，並呼叫 `PATCH /api/transactions/transfer/:group_id` 一次更新兩筆（兩邊帳戶、金額、日期與備註都可改）。舊的單筆 `PATCH /api/transactions/:id` 仍會同步日期與備註，同幣別時金額也一起同步，跨幣別則各自保留轉入金額；刪除任一筆會同時刪除兩筆。同幣別時兩腿金額相同；跨幣別時須提供 `to_amount`（換匯後計入轉入帳戶的金額），不會自動套用匯率。轉出／轉入帳戶的幣別決定兩腿的記帳幣別。
 - **已實現損益**：即使持倉已全部賣出仍會保留在總覽與帳戶詳情。
 - **市值** = 最新價格 × 數量；若該標的尚無價格，暫以平均成本估值並標記。
@@ -148,7 +149,7 @@ cd backend
 | GET/POST | `/api/fx-rates` | 匯率列表 / 新增或覆蓋 |
 | GET | `/api/meta` | 枚舉值、基準幣別 |
 
-`/api/portfolio/summary` 支援 `?date=YYYY-MM-DD` 回溯指定日期、`?base=USD` 切換計價幣別、`?account_id=1` 只看單一帳戶。交易列表的 `?account_id=1` 會同時比對證券帳戶與資金帳戶；另有 `?cash_account_id=1` 只看資金帳戶。`allocation_by_class` 依資產屬性（股票／債券／現金／其他）統計：股票、債券、現金標的由 `asset_type` 決定，ETF 則取標的的 `asset_class`（`stock|bond|cash|other`，未設定視為股票）。`allocation_by_exposure` 依曝險幣別（`exposure_currency`，未設定時同 `currency`）統計；`allocation_by_currency` 與 `totals_by_currency` 仍以計價／交易幣別計算。`allocation_by_region` 只統計資產屬性為股票的持倉（`region`，未設定時依 `market`），`pct` 以股票市值合計（`stock_value`）為分母。
+`/api/portfolio/summary` 支援 `?date=YYYY-MM-DD` 回溯指定日期、`?base=USD` 切換計價幣別、`?account_id=1` 只看單一帳戶。交易列表的 `?account_id=1` 會同時比對證券帳戶與資金帳戶；另有 `?cash_account_id=1` 只看資金帳戶。`allocation_by_class` 依資產屬性（股票／債券／現金／其他）統計：股票、債券、現金標的由 `asset_type` 決定，ETF 則取標的的 `asset_class`（`stock|bond|cash|other`，未設定視為股票）。`allocation_by_exposure` 依曝險幣別（`exposure_currency`，未設定時同 `currency`）統計；`allocation_by_currency` 與 `totals_by_currency` 仍以計價／交易幣別計算。`allocation_by_region` 只統計資產屬性為股票的持倉（`region`，未設定時依 `market`），`pct` 以股票市值合計（`stock_value`）為分母。`holdings` 為逐帳戶部位，`holdings_aggregated` 為同一標的跨帳戶合併後的部位（供總覽持倉明細使用）。
 
 `/api/portfolio/history` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（`to` 預設今天）、`?base=USD` 與 `?interval=day|week|month`（預設 `day`）；一律以所有帳戶總資產計算，不支援 `account_id`。省略 `from` 代表從最早交易日開始，比最早交易日更早的 `from` 也會自動調到最早交易日。週／月以該週／月最後一天取樣；日期格式錯誤回 `invalid_date`，`interval` 錯誤回 `invalid_interval`，`from > to` 回 `invalid_range`。回傳 `from`、`to`、`base_currency`、`interval`、`points`（`date`、`total_value`、`securities_value`、`cash_value`）與 `warnings`。
 

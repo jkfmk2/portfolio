@@ -129,6 +129,13 @@ export interface Holding {
   weight_pct: number;
 }
 
+export interface AggregatedHolding
+  extends Omit<Holding, "account_id" | "account_name"> {
+  account_ids: number[];
+  account_names: string[];
+  account_count: number;
+}
+
 export interface CashPosition {
   account_id: number;
   account_name: string | null;
@@ -174,6 +181,7 @@ export interface PortfolioSummary {
   holdings_count: number;
   accounts_count: number;
   holdings: Holding[];
+  holdings_aggregated: AggregatedHolding[];
   cash_positions: CashPosition[];
   allocation_by_class: AllocationSlice[];
   allocation_by_currency: AllocationSlice[];
