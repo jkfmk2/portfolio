@@ -1,3 +1,5 @@
+import { ApiError, parseRetryAfter } from "./api-error";
+
 export type AccountType = "broker" | "bank" | "cash";
 export type AssetType = "stock" | "etf" | "bond" | "cash";
 export type AssetClass = "stock" | "bond" | "cash" | "other";
@@ -432,11 +434,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`/api${path}`, {
     ...init,
     headers,
+  }).catch((error: unknown) => {
+    if (error instanceof Error && error.name === "AbortError") throw error;
+    throw new Error("無法連線至伺服器，請確認後端已啟動及網路連線正常。");
   });
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    const message = body?.error ? String(body.error) : `HTTP ${res.status}`;
-    throw new Error(message);
+    throw new ApiError(
+      res.status,
+      typeof body?.error === "string" ? body.error : undefined,
+      body?.details,
+      parseRetryAfter(res.headers.get("Retry-After")),
+    );
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;

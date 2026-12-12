@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ApiError } from "../lib/api-error";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import {
@@ -33,6 +34,19 @@ export default function SettingsPage() {
   const { data: prices, isLoading: pricesLoading } = priceQuery;
   const { data: summary } = useSummary();
   const queryClient = useQueryClient();
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [now, setNow] = useState(Date.now);
+  const cooldownSeconds = Math.max(0, Math.ceil((cooldownUntil - now) / 1000));
+
+  useEffect(() => {
+    if (!cooldownUntil) return;
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= cooldownUntil) setCooldownUntil(0);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [cooldownUntil]);
 
   const [base, setBase] = useState("USD");
   const [quote, setQuote] = useState("TWD");
@@ -51,6 +65,20 @@ export default function SettingsPage() {
 
   const marketMutation = useMutation({
     mutationFn: updateMarketData,
+    onMutate: () => {
+      const started = Date.now();
+      setNow(started);
+      setCooldownUntil(started + 60_000);
+    },
+    onError: (error) => {
+      const current = Date.now();
+      setNow(current);
+      if (error instanceof ApiError && error.retryAfter !== undefined) {
+        setCooldownUntil(current + error.retryAfter * 1000);
+      } else if (error instanceof ApiError && error.status < 500 && error.status !== 429) {
+        setCooldownUntil(0);
+      }
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["prices"] });
       queryClient.invalidateQueries({ queryKey: ["fx-rates"] });
@@ -115,13 +143,13 @@ export default function SettingsPage() {
           <Button
             size="md"
             onClick={() => marketMutation.mutate()}
-            disabled={marketMutation.isPending}
+            disabled={marketMutation.isPending || cooldownSeconds > 0}
           >
             <RefreshCw
               size={15}
               className={marketMutation.isPending ? "animate-spin" : ""}
             />
-            {marketMutation.isPending ? "更新中..." : "立即更新"}
+            {marketMutation.isPending ? "更新中..." : cooldownSeconds > 0 ? `${cooldownSeconds} 秒後可更新` : "立即更新"}
           </Button>
         </div>
         {marketMutation.error ? (

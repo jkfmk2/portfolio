@@ -23,7 +23,8 @@ def create_app(config_object: type = Config) -> Flask:
         "http://127.0.0.1:5001",
     }
     CORS(app, resources={r"/api/*": {"origins": sorted(allowed_origins)}},
-         allow_headers=["Content-Type", "X-Portfolio-Request"])
+         allow_headers=["Content-Type", "X-Portfolio-Request"],
+         expose_headers=["Retry-After"])
 
     @app.before_request
     def protect_api():
