@@ -15,10 +15,8 @@ def app(tmp_path):
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
         BASE_CURRENCY = "TWD"
 
-    application = create_app(TestConfig)
+    application = create_app(TestConfig, initialize=True)
     with application.app_context():
-        db.drop_all()
-        db.create_all()
         yield application
 
 

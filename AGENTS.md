@@ -15,7 +15,7 @@ Local-only, single-user portfolio tracker: Flask API + React SPA as two independ
 
 ## Critical gotchas
 
-- **No migrations.** `create_app()` runs `db.create_all()` on every start, which never alters existing tables. Adding or renaming a column will not change the existing `backend/data/app.db`; use `flask reset-db` (destroys data) or a manual `ALTER TABLE`, and tell the user which one you did.
+- **Explicit Alembic migrations.** Normal `create_app()` only checks schema/version and never creates or upgrades tables. From `backend/`, use `schema_tool.py init` for new databases; existing unversioned databases need `backup`, checked `baseline`, then `upgrade`. Unknown schemas must not be stamped. Never use `reset-db` to upgrade user data. See `backend/migrations/README.md`; keep revisions independent of current models. Tests opt into initialization with `create_app(TestConfig, initialize=True)` on temporary databases.
 - **Positions are never stored.** `app/services/portfolio.py` recomputes quantity, moving-average cost, realized/unrealized P&L and per-account cash from the `transactions` ledger. Change that service, not a holdings table.
 - **One cost-basis implementation.** `app/services/positions.py` (`new_state`, `apply_txn`) owns buy/sell/split math. `portfolio.py` (point-in-time valuation) and `reports.py` (period realised P&L) both call it; never re-implement the moving-average formula.
 - **Two account roles per transaction.** `account_id` is the securities/holding account; `cash_account_id` (nullable) is the funding/settlement account. Cash flows use `cash_account_id or account_id`, positions use `account_id`. Cash-only transaction types store `cash_account_id = NULL`.
@@ -38,7 +38,7 @@ Local-only, single-user portfolio tracker: Flask API + React SPA as two independ
 
 ## Data & demo
 
-- DB: `backend/data/app.db` (SQLite, gitignored). Back up by copying this file.
+- DB: `backend/data/app.db` by default (SQLite, gitignored); encrypted configuration may select another file. From `backend/`, `schema_tool.py backup <new-path>` backs up the configured database including committed WAL and preserves encryption.
 - `flask seed-demo` loads demo accounts/instruments/transactions/prices/FX, but refuses if any account already exists.
 - `flask reset-db` drops and recreates all tables.
 - CORS is open and there is no auth; this is intentionally local-only. Do not expose the API publicly without adding auth.

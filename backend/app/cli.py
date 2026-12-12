@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 
 import click
+from flask import current_app
 from flask.cli import with_appcontext
 
 from .extensions import db
@@ -28,9 +29,11 @@ def _cli_date(value: str | None, option: str) -> date | None:
 @click.command("init-db")
 @with_appcontext
 def init_db() -> None:
-    """Create all tables if they do not exist."""
-    db.create_all()
-    click.echo("Database ready.")
+    """Compatibility alias; new databases use schema_tool.py init before app startup."""
+    from .schema import require_current
+
+    require_current(db.engine)
+    click.echo("Database schema is current.")
 
 
 @click.command("reset-db")
@@ -38,8 +41,13 @@ def init_db() -> None:
 @with_appcontext
 def reset_db() -> None:
     """Drop every table and recreate an empty database."""
+    from .schema import initialize_database
+
+    db.session.remove()
     db.drop_all()
-    db.create_all()
+    with db.engine.begin() as connection:
+        connection.exec_driver_sql("DROP TABLE IF EXISTS alembic_version")
+    initialize_database(db.engine, current_app.config["BASE_CURRENCY"])
     click.echo("Database reset.")
 
 

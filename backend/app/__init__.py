@@ -4,11 +4,14 @@ from flask import Flask, jsonify, request
 from flask_cors import CORS
 
 from .cli import register_cli
-from .config import Config
 from .extensions import db
 
 
-def create_app(config_object: type = Config) -> Flask:
+def create_app(config_object: type | None = None, *, initialize: bool = False) -> Flask:
+    if config_object is None:
+        from .config import Config
+
+        config_object = Config
     app = Flask(__name__)
     app.config.from_object(config_object)
     app.json.ensure_ascii = False
@@ -47,12 +50,12 @@ def create_app(config_object: type = Config) -> Flask:
     register_cli(app)
 
     with app.app_context():
-        from .models import Setting
+        from .schema import initialize_database, require_current
 
-        db.create_all()
-        if db.session.get(Setting, "base_currency") is None:
-            db.session.add(Setting(key="base_currency", value=app.config["BASE_CURRENCY"]))
-            db.session.commit()
+        # Explicit opt-in is for isolated test fixtures, never ordinary startup.
+        if initialize:
+            initialize_database(db.engine, app.config["BASE_CURRENCY"])
+        require_current(db.engine)
 
     @app.get("/api/health")
     def health():

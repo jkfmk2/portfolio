@@ -59,7 +59,7 @@ def test_flask_can_use_encrypted_database(tmp_path):
         TESTING = True
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{source.as_posix()}"
 
-    create_app(PlainConfig)
+    create_app(PlainConfig, initialize=True)
     encrypt_copy(source, target, "strong test password")
 
     class EncryptedConfig(Config):

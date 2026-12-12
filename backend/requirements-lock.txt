@@ -1,6 +1,7 @@
 # Tested dependency versions for Python 3.13 on Windows.
 # Keep the direct dependency constraints in requirements.txt in sync.
 -r requirements.txt
+alembic==1.20.1
 annotated-types==0.8.0
 blinker==1.9.0
 click==8.5.1
@@ -12,6 +13,7 @@ iniconfig==2.3.1
 itsdangerous==2.2.0
 Jinja2==3.1.6
 MarkupSafe==3.0.4
+Mako==1.4.3
 packaging==26.3
 pluggy==1.7.0
 pydantic==2.14.3

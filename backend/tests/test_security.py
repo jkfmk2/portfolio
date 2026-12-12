@@ -10,7 +10,7 @@ def client(tmp_path):
         TESTING = True
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{(tmp_path / 'security.db').as_posix()}"
 
-    return create_app(TestConfig).test_client()
+    return create_app(TestConfig, initialize=True).test_client()
 
 
 def test_missing_header_is_rejected(client):

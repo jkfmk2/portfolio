@@ -1,5 +1,6 @@
 Flask>=3.1,<4
 Flask-SQLAlchemy>=3.1,<4
+Alembic>=1.20,<2
 Flask-Cors>=5.0,<7
 pydantic>=2.9,<3
 python-dotenv>=1.0,<2

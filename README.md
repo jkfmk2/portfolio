@@ -45,13 +45,16 @@ backend/
     services/irr.py       總資產 XIRR（年／月／自訂期間）
     services/cashflow.py  現金流與淨額規則（API 與計算共用）
     api/                 REST endpoints
-    cli.py               init-db / seed-demo / reset-db / update-market / backfill-market
+    cli.py               seed-demo / reset-db / update-market / backfill-market
+    schema.py            schema 比對與交易式遷移
   tests/test_portfolio.py 回歸測試
   tests/test_reports.py   報表回歸測試
   tests/test_irr.py       IRR 回歸測試
   tests/test_portfolio_history.py 淨值走勢回歸測試
   tests/test_transfers.py 轉帳回歸測試
-  data/app.db            SQLite 資料庫（自動建立）
+  schema_tool.py         init / status / baseline / upgrade / backup
+  migrations/           Alembic 基準與後續版本
+  data/app.db            SQLite 資料庫（schema_tool.py init 建立）
 frontend/
   src/
     pages/               總覽、交易、標的、帳戶、報表、設定
@@ -73,8 +76,11 @@ cd frontend
 npm install
 cd ..
 
-# 3. （選用）載入示範資料，讓畫面有內容
+# 3. 初始化全新資料庫（既有資料庫改走下方「資料庫版本與升級」流程）
 cd backend
+..\.venv\Scripts\python.exe schema_tool.py init
+
+# 4. （選用）載入示範資料，讓畫面有內容
 ..\.venv\Scripts\python.exe -m flask --app run.py seed-demo
 cd ..
 ```
@@ -97,6 +103,86 @@ npm run dev
 `flask --app run.py --debug run --port 5001`。不要在對外開放的服務啟用除錯模式。
 `backend/requirements-lock.txt` 鎖定目前 Windows / Python 3.13 測試環境的直接與間接依賴；
 更新依賴後應重新產生鎖定檔、執行測試並檢查已知漏洞。
+
+### 資料庫版本與升級
+
+資料庫由 **Alembic** 管理版本，基準為 `0001_baseline`，記錄於資料庫內的
+`alembic_version`。採用獨立 `schema_tool.py` 管理指令，而非 Flask-Migrate：
+即使舊 schema 無法啟動 Flask，仍能離線檢查、備份和升級。
+
+一般啟動只檢查版本及結構，**不再執行 `create_all()`、自動標記或自動升級**。
+空白、未標記、落後、未知版本或結構不符的資料庫會拒絕啟動並提示下一步。
+所有指令從 `backend/` 執行；操作既有資料前先停止後端、CLI 回補等寫入程序。
+
+#### 既有資料庫首次導入版本管理
+
+```powershell
+..\.venv\Scripts\python.exe schema_tool.py status
+..\.venv\Scripts\python.exe schema_tool.py backup data\before-baseline-20261213.db
+..\.venv\Scripts\python.exe schema_tool.py baseline
+..\.venv\Scripts\python.exe schema_tool.py upgrade
+..\.venv\Scripts\python.exe schema_tool.py status
+```
+
+`baseline` 僅接受與凍結基準 schema 完整相符的未標記資料庫：比對資料表、欄位型別、
+可空性、預設值、主鍵、外鍵、唯一約束、索引及其他結構，也檢查資料完整性與外鍵。
+符合時只增加 Alembic 版本標記，保留既有交易、帳戶、價格、匯率與設定。
+若有缺欄、額外資料表／索引／觸發器或其他差異，指令會拒絕操作並列出不符物件；
+需先調查並撰寫對應 migration，不能直接 `stamp head` 或使用 `reset-db` 解決。
+
+#### 後續升級
+
+更新程式和依賴後，停止寫入程序，先 `backup` 到新的檔案，再執行 `upgrade`、
+`status`，成功後重新啟動。已是最新版本時重跑 `upgrade` 不會重建資料表。
+`init` 只用於全新／空白資料庫；它會建立最新 schema 與基準幣別設定，
+不會替既有未標記資料庫補欄位或加版本號。
+
+遷移在明確的 SQLite `BEGIN IMMEDIATE` 交易內執行；DDL、資料修改與版本標記一起
+提交，發生錯誤則一起回滾。每次升級前後均檢查 schema 和資料完整性。
+仍應保留升級前備份，供資料損毀、磁碟故障或人工修復時還原；不提供破壞性的降版指令。
+
+#### 明文與加密副本演練
+
+不指定 `--database` 時，工具沿用應用程式的資料庫選擇及加密設定；
+加密資料庫須先依下節設定 `PORTFOLIO_DB_KEY`。指定檔案則只操作該檔案，
+不切換應用程式的資料庫設定。加密檔案另加 `--encrypted`，密碼互動輸入。
+
+```powershell
+# 使用實際來源的備份演練；目的檔必須不存在
+..\.venv\Scripts\python.exe schema_tool.py backup data\upgrade-rehearsal.db
+
+# 明文副本
+..\.venv\Scripts\python.exe schema_tool.py --database data\upgrade-rehearsal.db status
+..\.venv\Scripts\python.exe schema_tool.py --database data\upgrade-rehearsal.db baseline
+..\.venv\Scripts\python.exe schema_tool.py --database data\upgrade-rehearsal.db upgrade
+
+# 若來源已加密，副本也保持加密，改用以下形式（不要用明文指令）
+..\.venv\Scripts\python.exe schema_tool.py --database data\upgrade-rehearsal.db --encrypted status
+..\.venv\Scripts\python.exe schema_tool.py --database data\upgrade-rehearsal.db --encrypted baseline
+..\.venv\Scripts\python.exe schema_tool.py --database data\upgrade-rehearsal.db --encrypted upgrade
+```
+
+只有 `status` 顯示 `legacy` 才需要執行 `baseline`。明文備份使用 SQLite backup API，
+加密備份使用 SQLCipher export；兩者都包含已提交的 WAL 資料，拒絕覆寫目的檔。
+加密備份與升級不產生明文資料副本。
+
+還原時將升級前備份再次 `backup` 至新的還原檔，檢查 `status` 並核對資料，
+不要覆寫仍在使用中的資料庫：
+
+```powershell
+# 明文還原；先使用與備份版本相容的程式
+..\.venv\Scripts\python.exe schema_tool.py --database data\before-baseline-20261213.db backup data\restored.db
+..\.venv\Scripts\python.exe schema_tool.py --database data\restored.db status
+
+# 確認後才切換（未啟用持久加密設定時適用）
+$env:DATABASE_URL = "sqlite:///" + (Resolve-Path data\restored.db).Path.Replace("\", "/")
+```
+
+未標記的舊備份須重新通過 `baseline` 檢查；落後的版本須 `upgrade` 後才能由新版程式啟動。
+加密還原使用下節的 `db_tool.py restore`／`activate`，或以 `--encrypted` 備份成新檔後再
+`activate`；原密碼仍適用，持久加密設定優先於 `DATABASE_URL`。
+
+開發 migration 的規則與測試方式見 [`backend/migrations/README.md`](backend/migrations/README.md)。
 
 ### 加密現有 SQLite 資料庫
 
@@ -325,10 +411,6 @@ cd backend
 
 - 目前沒有登入機制，設計為本機單人使用。
 - Flask 未設定預設 `SECRET_KEY`，目前功能不依賴 session。未來若使用 session 等簽章功能，須先透過環境變數或 `backend/.env` 設定穩定、隨機且保密的 `SECRET_KEY`；不可使用開發預設值。
-- 所有資料在 `backend/data/app.db`，備份直接複製這個檔案即可。
+- 預設資料位於 `backend/data/app.db`，也可能透過環境變數或持久設定使用加密檔案。請用 `schema_tool.py backup` 對目前設定的資料庫備份，涵蓋已提交的 WAL 資料並維持原本的加密狀態。
 - 「市場資料自動更新」只抓最近交易日；過去日期若沒有歷史價格，仍會以平均成本估值。需要補歷史時請執行 `flask backfill-market`。
-- `db.create_all()` 不會修改既有資料表。升級既有 DB 時請確認 `transactions` 已有 `cash_account_id`；沒有就執行：
-  ```sql
-  ALTER TABLE transactions ADD COLUMN cash_account_id INTEGER REFERENCES accounts(id);
-  ```
-  或執行 `flask reset-db` 重建（會清空資料）。
+- 資料庫初始化與升級必須明確執行，請依「資料庫版本與升級」章節操作。過舊或未知結構（例如缺少 `cash_account_id`）不會被自動標記；應先備份並建立對應 migration，不能用重置代替升級。

@@ -14,7 +14,7 @@ def client(tmp_path):
         TESTING = True
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{(tmp_path / 'validation.db').as_posix()}"
 
-    app = create_app(TestConfig)
+    app = create_app(TestConfig, initialize=True)
     with app.app_context():
         client = app.test_client()
         client.post("/api/accounts", json={"name": "Broker"})
