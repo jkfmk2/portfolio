@@ -9,6 +9,7 @@ backend/data/*.db-wal
 backend/data/*.db-shm
 backend/data/*.bak*
 backend/data/*.db.bak*
+backend/data/encrypted-db.path
 
 # Env
 .env

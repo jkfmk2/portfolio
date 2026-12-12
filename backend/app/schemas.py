@@ -2,12 +2,16 @@ from __future__ import annotations
 
 from datetime import date
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel as PydanticBaseModel, ConfigDict, Field, field_validator
 
 from .models import ACCOUNT_TYPES, ASSET_CLASSES, ASSET_TYPES, REGIONS, TXN_TYPES
 
 AssetType = str
 TxnType = str
+
+
+class BaseModel(PydanticBaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
 
 
 def _upper(v: str | None) -> str | None:
@@ -262,7 +266,7 @@ class TransactionUpdate(BaseModel):
 class PriceIn(BaseModel):
     instrument_id: int
     date: date
-    close: float
+    close: float = Field(gt=0)
     currency: str | None = None
     source: str = "manual"
 

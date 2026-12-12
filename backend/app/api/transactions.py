@@ -148,7 +148,7 @@ def list_transactions():
         query = query.filter(Transaction.trade_date <= end)
 
     total = query.count()
-    limit = min(request.args.get("limit", default=200, type=int) or 200, 1000)
+    limit = max(1, min(request.args.get("limit", default=200, type=int) or 200, 1000))
     offset = max(request.args.get("offset", default=0, type=int) or 0, 0)
 
     items = (

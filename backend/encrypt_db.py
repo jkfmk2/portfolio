@@ -53,11 +53,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--activate", action="store_true",
+                        help="Require this encrypted database on subsequent app starts")
     args = parser.parse_args()
     key = getpass.getpass("Encryption password: ")
     if key != getpass.getpass("Confirm password: "):
         parser.error("Passwords do not match")
     encrypt_copy(args.source, args.destination, key)
+    if args.activate:
+        marker = Path(__file__).resolve().parent / "data" / "encrypted-db.path"
+        with marker.open("x", encoding="utf-8") as file:
+            file.write(str(args.destination.resolve()))
     print(f"Encrypted copy created: {args.destination}")
     print("The original database and its backups remain unencrypted.")
 

@@ -106,7 +106,7 @@ npm run dev
 ```powershell
 cd backend
 ..\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
-..\.venv\Scripts\python.exe encrypt_db.py data\app.db data\app-encrypted.db
+..\.venv\Scripts\python.exe encrypt_db.py data\app.db data\app-encrypted.db --activate
 ```
 
 依提示輸入並確認密碼（不會顯示）。請使用強密碼並安全保存；**忘記密碼將無法復原加密資料**。
@@ -122,7 +122,9 @@ Remove-Variable password
 
 以上變數只對目前 PowerShell 視窗及其子程序有效，關閉視窗後下次須重新設定。
 密碼存在程序環境中，不能防範同一使用者下可讀取該程序環境的程式。不要將密碼寫入版本控制。
-未設定 `PORTFOLIO_ENCRYPTED_DB` 時，程式仍使用原本的明文資料庫；設定後如未提供密碼、
+`--activate` 將加密路徑保存至 gitignored 的 `backend/data/encrypted-db.path`，
+之後啟動時優先使用此設定，缺少密碼便拒絕啟動，不會退回明文資料庫。
+未建立此設定、也未設定 `PORTFOLIO_ENCRYPTED_DB` 時，程式仍使用原本的明文資料庫；設定後如未提供密碼、
 檔案不存在或密碼錯誤則不會正常啟動。切換後請確認帳戶、交易與總覽正確，並備份加密檔案。
 **原始 `app.db` 與既有 `.bak` 不會自動加密或刪除**；確認加密副本及其備份可用後，
 請自行決定如何安全處理這些明文檔案。加密無法保護程式執行時已解鎖的資料。
@@ -197,6 +199,9 @@ API 僅供本機使用；除 CORS 預檢（`OPTIONS`）外，所有請求都必�
 日取樣最多 10 × 366 天；收入及 IRR 報表最多 100 × 366 天。超出限制回
 `date_range_too_large`；API 請求本文上限為 1 MiB。同一後端程序不會同時執行兩個
 市場更新，重疊請求回 `market_update_in_progress`（429）；此限制不跨程序。
+市場更新每次接受請求後有 60 秒冷卻期（包含失敗的更新），期間回
+`market_update_cooldown`（429）；歷史走勢與報表共用每個程序最多兩個併發名額，
+超額回 `reports_busy`（429）。冷卻與併發回應包含 `Retry-After` 秒數。
 
 `/api/transactions/transfer` 接受 `{ "from_account_id": 1, "to_account_id": 2, "trade_date": "YYYY-MM-DD", "amount": 1000, "to_amount": 30000, "note": "選填" }`；`amount` 必須大於 0，兩帳戶不可相同。同幣別時可省略 `to_amount`；不同幣別時必填，否則回 `to_amount_required`。成功回傳 `{ "transactions": [轉出, 轉入] }`。`PATCH /api/transactions/transfer/:group_id` 接受相同欄位並一次更新兩筆；群組不存在回 `transfer_group_not_found`。交易列表可用 `?transfer_group_id=<group_id>` 取出整個轉帳群。
 

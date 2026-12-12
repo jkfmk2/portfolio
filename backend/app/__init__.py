@@ -39,7 +39,9 @@ def create_app(config_object: type = Config) -> Flask:
         return None
 
     from .api import register_blueprints
+    from .resource_limits import register_resource_limits
 
+    register_resource_limits(app)
     register_blueprints(app)
     register_cli(app)
 

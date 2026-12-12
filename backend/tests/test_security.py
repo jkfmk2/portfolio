@@ -72,3 +72,58 @@ def test_market_updates_do_not_overlap(client, monkeypatch):
 
     monkeypatch.setattr(market, "update_market_data", update)
     assert client.post("/api/market/update").status_code == 200
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity"])
+def test_nonfinite_values_rejected(client, value):
+    response = client.post("/api/fx-rates", json={
+        "base_currency": "USD", "quote_currency": "TWD",
+        "date": "2026-01-01", "rate": value,
+    })
+    assert response.status_code == 400
+
+
+def test_negative_price_rejected(client):
+    assert client.post("/api/prices", json={
+        "instrument_id": 1, "date": "2026-01-01", "close": -1,
+    }).status_code == 400
+
+
+def test_negative_limit_cannot_return_all_rows(client):
+    account = client.post("/api/accounts", json={"name": "test"}).get_json()
+    for _ in range(3):
+        assert client.post("/api/transactions", json={
+            "account_id": account["id"], "type": "deposit",
+            "trade_date": "2026-01-01", "gross_amount": 1,
+        }).status_code == 201
+    result = client.get("/api/transactions?limit=-1").get_json()
+    assert result["total"] == 3
+    assert len(result["items"]) == 1
+
+
+def test_market_update_cooldown(client, monkeypatch):
+    from app.api import market
+    monkeypatch.setattr(market, "update_market_data", lambda: {"ok": True})
+    assert client.post("/api/market/update").status_code == 200
+    response = client.post("/api/market/update")
+    assert response.status_code == 429
+    assert int(response.headers["Retry-After"]) > 0
+
+
+def test_report_slots_are_bounded_and_released(client, monkeypatch):
+    from app.api import reports
+    depth = 0
+
+    def build(*args):
+        nonlocal depth
+        depth += 1
+        try:
+            nested = client.application.test_client().get("/api/reports/income")
+            assert nested.status_code == (429 if depth == 2 else 200)
+            return {}
+        finally:
+            depth -= 1
+
+    monkeypatch.setattr(reports, "build_income_report", build)
+    assert client.get("/api/reports/income").status_code == 200
+    assert client.get("/api/reports/income").status_code == 200
