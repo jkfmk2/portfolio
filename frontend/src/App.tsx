@@ -1,12 +1,14 @@
+import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
-import Dashboard from "./pages/Dashboard";
-import Transactions from "./pages/Transactions";
-import Accounts from "./pages/Accounts";
-import AccountDetail from "./pages/AccountDetail";
-import Instruments from "./pages/Instruments";
-import SettingsPage from "./pages/Settings";
-import Reports from "./pages/Reports";
+
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Transactions = lazy(() => import("./pages/Transactions"));
+const Accounts = lazy(() => import("./pages/Accounts"));
+const AccountDetail = lazy(() => import("./pages/AccountDetail"));
+const Instruments = lazy(() => import("./pages/Instruments"));
+const SettingsPage = lazy(() => import("./pages/Settings"));
+const Reports = lazy(() => import("./pages/Reports"));
 
 export default function App() {
   return (

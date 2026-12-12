@@ -1,4 +1,4 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import {
   ArrowLeftRight,
   FileBarChart,
@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import clsx from "clsx";
 import { useMeta } from "../lib/hooks";
+import PageBoundary from "./PageBoundary";
 
 const NAV = [
   { to: "/", label: "總覽", icon: LayoutDashboard, end: true },
@@ -35,6 +36,7 @@ function Brand() {
 
 export default function Layout() {
   const { data: meta } = useMeta();
+  const { pathname } = useLocation();
 
   return (
     <div className="min-h-screen bg-[#f5f7fb]">
@@ -77,7 +79,9 @@ export default function Layout() {
         </header>
 
         <main className="mx-auto w-full max-w-6xl px-4 pb-24 pt-5 md:px-8 md:pb-12 md:pt-8">
-          <Outlet />
+          <PageBoundary key={pathname}>
+            <Outlet />
+          </PageBoundary>
         </main>
       </div>
 
