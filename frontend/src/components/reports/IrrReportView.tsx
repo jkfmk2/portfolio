@@ -101,9 +101,9 @@ function BucketTable({
 
 export default function IrrReportView({ range }: { range: Range }) {
   const params: IrrReportParams = { from: range.from, to: range.to };
-  const { data, isLoading, error } = useIrrReport(params);
+  const { data, isLoading, error, refetch, isFetching } = useIrrReport(params);
 
-  if (error) return <ErrorBanner message={String(error.message)} />;
+  if (error) return <ErrorBanner message={error.message} onRetry={() => { void refetch(); }} retrying={isFetching} />;
   if (isLoading || !data) return <Loading />;
 
   const currency = data.base_currency;

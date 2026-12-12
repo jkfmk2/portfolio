@@ -16,6 +16,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ErrorBanner,
   Field,
   Input,
   Loading,
@@ -81,7 +82,7 @@ export default function Instruments() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Instrument | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY);
-  const { data: instruments, isLoading } = useInstruments();
+  const { data: instruments, isLoading, error, refetch, isFetching } = useInstruments();
   const { data: meta } = useMeta();
   const { data: summary } = useSummary();
   const queryClient = useQueryClient();
@@ -184,7 +185,9 @@ export default function Instruments() {
       />
 
       <Card>
-        {isLoading ? (
+        {error ? (
+          <ErrorBanner message={`無法載入標的：${error.message}`} onRetry={() => { void refetch(); }} retrying={isFetching} />
+        ) : isLoading ? (
           <Loading />
         ) : !instruments || instruments.length === 0 ? (
           <EmptyState

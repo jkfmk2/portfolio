@@ -46,7 +46,7 @@ export default function Transactions() {
   const { data: accounts } = useAccounts();
   const { data: instruments } = useInstruments();
   const { data: meta } = useMeta();
-  const { data, isLoading, error } = useTransactions({
+  const { data, isLoading, error, refetch, isFetching } = useTransactions({
     account_id: accountId ? Number(accountId) : undefined,
     instrument_id: instrumentId ? Number(instrumentId) : undefined,
     type: type || undefined,
@@ -56,6 +56,8 @@ export default function Transactions() {
     data: transferGroup,
     isLoading: transferGroupLoading,
     error: transferGroupError,
+    refetch: refetchTransferGroup,
+    isFetching: transferGroupFetching,
   } = useTransferGroup(editing?.transfer_group_id ?? undefined);
 
   const transferOut = transferGroup?.items.find((item) => item.type === "transfer_out");
@@ -186,7 +188,7 @@ export default function Transactions() {
               <Loading />
             ) : error ? (
               <div className="p-4">
-                <ErrorBanner message={String(error.message)} />
+                <ErrorBanner message={error.message} onRetry={() => { void refetch(); }} retrying={isFetching} />
               </div>
             ) : !data || data.items.length === 0 ? (
               <EmptyState
@@ -333,7 +335,7 @@ export default function Transactions() {
       >
         {transferGroupError ? (
           <div className="p-4">
-            <ErrorBanner message={String(transferGroupError.message)} />
+            <ErrorBanner message={transferGroupError.message} onRetry={() => { void refetchTransferGroup(); }} retrying={transferGroupFetching} />
           </div>
         ) : accounts && instruments && meta && !waitingForTransferLegs ? (
           <TransactionForm

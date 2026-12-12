@@ -16,6 +16,7 @@ import {
   Button,
   Card,
   EmptyState,
+  ErrorBanner,
   Field,
   Input,
   Loading,
@@ -58,7 +59,7 @@ export default function Accounts() {
   const [editing, setEditing] = useState<Account | null>(null);
   const [form, setForm] = useState<FormState>(EMPTY);
   const navigate = useNavigate();
-  const { data: accounts, isLoading } = useAccounts();
+  const { data: accounts, isLoading, error, refetch, isFetching } = useAccounts();
   const { data: meta } = useMeta();
   const { data: summary } = useSummary();
   const queryClient = useQueryClient();
@@ -139,6 +140,8 @@ export default function Accounts() {
       <Card>
         {isLoading ? (
           <Loading />
+        ) : error ? (
+          <ErrorBanner message={`無法載入帳戶：${error.message}`} onRetry={() => { void refetch(); }} retrying={isFetching} />
         ) : !accounts || accounts.length === 0 ? (
           <EmptyState
             title="還沒有帳戶"

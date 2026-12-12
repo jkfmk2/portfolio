@@ -27,9 +27,9 @@ export default function NetWorthView({
     to: range.to,
     interval,
   };
-  const { data, isLoading, error } = useNetWorthHistory(params);
+  const { data, isLoading, error, refetch, isFetching } = useNetWorthHistory(params);
 
-  if (error) return <ErrorBanner message={String(error.message)} />;
+  if (error) return <ErrorBanner message={error.message} onRetry={() => { void refetch(); }} retrying={isFetching} />;
   if (isLoading || !data) return <Loading />;
 
   const currency = data.base_currency;

@@ -16,6 +16,7 @@ import {
   Card,
   CardHeader,
   EmptyState,
+  ErrorBanner,
   Field,
   Input,
   Loading,
@@ -26,8 +27,10 @@ import {
 export default function SettingsPage() {
   const { data: meta } = useMeta();
   const { data: instruments } = useInstruments();
-  const { data: fxRates, isLoading: fxLoading } = useFxRates();
-  const { data: prices, isLoading: pricesLoading } = usePrices();
+  const fxQuery = useFxRates();
+  const priceQuery = usePrices();
+  const { data: fxRates, isLoading: fxLoading } = fxQuery;
+  const { data: prices, isLoading: pricesLoading } = priceQuery;
   const { data: summary } = useSummary();
   const queryClient = useQueryClient();
 
@@ -245,7 +248,9 @@ export default function SettingsPage() {
           {fxMutation.error ? (
             <p className="px-5 pt-3 text-xs text-rose-600">{String(fxMutation.error.message)}</p>
           ) : null}
-          {fxLoading ? (
+          {fxQuery.error ? (
+            <ErrorBanner message={`無法載入匯率：${fxQuery.error.message}`} onRetry={() => { void fxQuery.refetch(); }} retrying={fxQuery.isFetching} />
+          ) : fxLoading ? (
             <Loading />
           ) : !fxRates || fxRates.length === 0 ? (
             <EmptyState title="尚無匯率" description="新增 USD → TWD 匯率以正確換算美股部位。" />
@@ -342,7 +347,9 @@ export default function SettingsPage() {
               {String(priceMutation.error.message)}
             </p>
           ) : null}
-          {pricesLoading ? (
+          {priceQuery.error ? (
+            <ErrorBanner message={`無法載入價格：${priceQuery.error.message}`} onRetry={() => { void priceQuery.refetch(); }} retrying={priceQuery.isFetching} />
+          ) : pricesLoading ? (
             <Loading />
           ) : !prices || prices.length === 0 ? (
             <EmptyState title="尚無價格" description="沒有價格的標的會暫以平均成本估值。" />

@@ -83,10 +83,10 @@ function Stat({
 
 export default function Dashboard() {
   const [allocView, setAllocView] = useState<"class" | "region">("class");
-  const { data, isLoading, error } = useSummary();
+  const { data, isLoading, error, refetch, isFetching } = useSummary();
 
   if (isLoading) return <Loading />;
-  if (error || !data) return <ErrorBanner message={String(error ?? "無法載入資料")} />;
+  if (error || !data) return <ErrorBanner message={error?.message ?? "無法載入資料"} onRetry={() => { void refetch(); }} retrying={isFetching} />;
 
   const s = data;
   const currency = s.base_currency;

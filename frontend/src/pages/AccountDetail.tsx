@@ -46,15 +46,19 @@ export default function AccountDetail() {
   const accountId = Number.isInteger(parsed) && parsed > 0 ? parsed : -1;
   const valid = accountId > 0;
 
-  const { data: accounts, isLoading: accountsLoading } = useAccounts();
-  const { data: summary, isLoading, error } = useSummary(undefined, undefined, accountId);
-  const { data: txns } = useTransactions({ account_id: accountId, limit: 300 });
+  const accountsQuery = useAccounts();
+  const summaryQuery = useSummary(undefined, undefined, accountId);
+  const { data: accounts, isLoading: accountsLoading } = accountsQuery;
+  const { data: summary, isLoading, error } = summaryQuery;
+  const transactionsQuery = useTransactions({ account_id: accountId, limit: 300 });
+  const { data: txns } = transactionsQuery;
   const { data: meta } = useMeta();
 
   const account = accounts?.find((a) => a.id === accountId);
   const labels = new Map<string, string>();
   meta?.transaction_types.forEach((t) => labels.set(t.value, t.label));
 
+  if (accountsQuery.error) return <ErrorBanner message={`無法載入帳戶：${accountsQuery.error.message}`} onRetry={() => { void accountsQuery.refetch(); }} retrying={accountsQuery.isFetching} />;
   if (accountsLoading) return <Loading />;
   if (!valid || (!account && accounts)) {
     return (
@@ -72,7 +76,7 @@ export default function AccountDetail() {
     );
   }
 
-  if (error) return <ErrorBanner message={String(error)} />;
+  if (error) return <ErrorBanner message={error.message} onRetry={() => { void summaryQuery.refetch(); }} retrying={summaryQuery.isFetching} />;
   if (isLoading || !summary || !account) return <Loading />;
 
   const s = summary;
@@ -367,9 +371,13 @@ export default function AccountDetail() {
       <Card className="mt-4">
         <CardHeader
           title="相關交易"
-          subtitle={`${txns?.total ?? 0} 筆，包含以此帳戶為證券或資金帳戶的交易`}
+          subtitle={txns ? `${txns.total} 筆，包含以此帳戶為證券或資金帳戶的交易` : undefined}
         />
-        {!txns || txns.items.length === 0 ? (
+        {transactionsQuery.error ? (
+          <ErrorBanner message={`無法載入交易：${transactionsQuery.error.message}`} onRetry={() => { void transactionsQuery.refetch(); }} retrying={transactionsQuery.isFetching} />
+        ) : transactionsQuery.isLoading ? (
+          <Loading />
+        ) : !txns || txns.items.length === 0 ? (
           <EmptyState title="尚無相關交易" />
         ) : (
           <div className="overflow-x-auto">

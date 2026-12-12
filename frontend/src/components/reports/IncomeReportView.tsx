@@ -38,9 +38,9 @@ export default function IncomeReportView({
   accountId?: number;
 }) {
   const params: IncomeReportParams = { from: range.from, to: range.to, accountId };
-  const { data, isLoading, error } = useIncomeReport(params);
+  const { data, isLoading, error, refetch, isFetching } = useIncomeReport(params);
 
-  if (error) return <ErrorBanner message={String(error.message)} />;
+  if (error) return <ErrorBanner message={error.message} onRetry={() => { void refetch(); }} retrying={isFetching} />;
 
   const multiYear = range.from.slice(0, 4) !== range.to.slice(0, 4);
   const currency = data?.base_currency ?? "TWD";

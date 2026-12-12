@@ -290,10 +290,21 @@ export function EmptyState({
   );
 }
 
-export function ErrorBanner({ message }: { message: string }) {
+export function ErrorBanner({
+  message, onRetry, retrying = false,
+}: {
+  message: string;
+  onRetry?: () => void;
+  retrying?: boolean;
+}) {
   return (
-    <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-      {message}
+    <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+      <p>{message}</p>
+      {onRetry ? (
+        <Button className="mt-2" size="sm" variant="secondary" onClick={onRetry} disabled={retrying}>
+          {retrying ? "重試中…" : "重新載入"}
+        </Button>
+      ) : null}
     </div>
   );
 }
