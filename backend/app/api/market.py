@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from threading import Lock
+
 from flask import Blueprint, jsonify, request
 
 from ..extensions import db
@@ -9,11 +11,17 @@ from ..services.market_data import update_market_data
 from .common import error, get_json, parse
 
 bp = Blueprint("market", __name__, url_prefix="")
+_market_update_lock = Lock()
 
 
 @bp.post("/market/update")
 def update_market():
-    return jsonify(update_market_data())
+    if not _market_update_lock.acquire(blocking=False):
+        return error("market_update_in_progress", 429)
+    try:
+        return jsonify(update_market_data())
+    finally:
+        _market_update_lock.release()
 
 
 @bp.get("/prices")

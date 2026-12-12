@@ -3,6 +3,12 @@ from __future__ import annotations
 from flask import jsonify, request
 from pydantic import BaseModel, ValidationError
 
+MAX_RANGE_DAYS = 100 * 366
+
+
+def range_too_large(start, end) -> bool:
+    return (end - start).days > MAX_RANGE_DAYS or end.year == 9999 or start.year == 1
+
 
 def error(message: str, status: int = 400, details=None):
     payload = {"error": message}

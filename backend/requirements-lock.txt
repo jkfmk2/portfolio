@@ -20,6 +20,7 @@ Pygments==2.21.0
 pytest==8.4.2
 python-dotenv==1.2.4
 SQLAlchemy==2.1.8
+sqlcipher3-wheels==0.5.7
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 Werkzeug==3.1.9

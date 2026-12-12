@@ -6,7 +6,7 @@ from flask import Blueprint, current_app, jsonify, request
 
 from ..services.irr import build_irr_report
 from ..services.reports import build_income_report
-from .common import error
+from .common import error, range_too_large
 
 bp = Blueprint("reports", __name__, url_prefix="/reports")
 
@@ -29,6 +29,8 @@ def income_report():
         return error("invalid_date", 400)
     if start > end:
         return error("invalid_date_range", 400)
+    if range_too_large(start, end):
+        return error("date_range_too_large", 400)
 
     base = (request.args.get("base") or current_app.config["BASE_CURRENCY"]).upper()
     account_id = request.args.get("account_id", type=int)
@@ -44,6 +46,8 @@ def irr_report():
         return error("invalid_date", 400)
     if start > end:
         return error("invalid_date_range", 400)
+    if range_too_large(start, end):
+        return error("date_range_too_large", 400)
 
     base = (request.args.get("base") or current_app.config["BASE_CURRENCY"]).upper()
     return jsonify(build_irr_report(start, end, base))

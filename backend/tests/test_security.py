@@ -43,3 +43,32 @@ def test_trusted_origin_preflight_and_request(client):
 
 def test_untrusted_host_is_rejected(client):
     assert client.get("/api/accounts", headers={"Host": "evil.example:5001"}).status_code == 400
+
+
+@pytest.mark.parametrize("path", [
+    "/api/reports/income?from=0002-01-01&to=2026-01-01",
+    "/api/reports/irr?from=0001-01-01&to=0001-01-02",
+    "/api/portfolio/history?from=2000-01-01&to=9999-12-31",
+    "/api/portfolio/history?from=2000-01-01&to=2026-01-01&interval=day",
+])
+def test_expensive_ranges_are_rejected(client, path):
+    response = client.get(path)
+    assert response.status_code == 400
+    assert response.get_json()["error"] == "date_range_too_large"
+
+
+def test_oversized_json_is_rejected(client):
+    response = client.post("/api/accounts", data=b'{"name":"' + b"a" * (1024 * 1024) + b'"}',
+                           content_type="application/json")
+    assert response.status_code == 413
+
+
+def test_market_updates_do_not_overlap(client, monkeypatch):
+    from app.api import market
+
+    def update():
+        assert client.post("/api/market/update").status_code == 429
+        return {"ok": True}
+
+    monkeypatch.setattr(market, "update_market_data", update)
+    assert client.post("/api/market/update").status_code == 200

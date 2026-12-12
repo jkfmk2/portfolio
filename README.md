@@ -98,6 +98,35 @@ npm run dev
 `backend/requirements-lock.txt` 鎖定目前 Windows / Python 3.13 測試環境的直接與間接依賴；
 更新依賴後應重新產生鎖定檔、執行測試並檢查已知漏洞。
 
+### 加密現有 SQLite 資料庫
+
+可選用 SQLCipher 加密資料庫。**加密前請先停止所有後端及資料庫寫入程序**，確保資料庫
+及 WAL 等檔案已完整備份。以下步驟只建立新的加密副本，不修改或刪除原始資料：
+
+```powershell
+cd backend
+..\.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
+..\.venv\Scripts\python.exe encrypt_db.py data\app.db data\app-encrypted.db
+```
+
+依提示輸入並確認密碼（不會顯示）。請使用強密碼並安全保存；**忘記密碼將無法復原加密資料**。
+成功後在啟動後端的 PowerShell 視窗設定以下環境變數，再啟動後端：
+
+```powershell
+$env:PORTFOLIO_ENCRYPTED_DB = (Resolve-Path data\app-encrypted.db).Path
+$password = Read-Host "資料庫密碼" -AsSecureString
+$env:PORTFOLIO_DB_KEY = [System.Net.NetworkCredential]::new("", $password).Password
+Remove-Variable password
+..\.venv\Scripts\python.exe -m flask --app run.py run --port 5001 --no-reload
+```
+
+以上變數只對目前 PowerShell 視窗及其子程序有效，關閉視窗後下次須重新設定。
+密碼存在程序環境中，不能防範同一使用者下可讀取該程序環境的程式。不要將密碼寫入版本控制。
+未設定 `PORTFOLIO_ENCRYPTED_DB` 時，程式仍使用原本的明文資料庫；設定後如未提供密碼、
+檔案不存在或密碼錯誤則不會正常啟動。切換後請確認帳戶、交易與總覽正確，並備份加密檔案。
+**原始 `app.db` 與既有 `.bak` 不會自動加密或刪除**；確認加密副本及其備份可用後，
+請自行決定如何安全處理這些明文檔案。加密無法保護程式執行時已解鎖的資料。
+
 ### 清空資料 / 重置
 
 ```powershell
@@ -163,6 +192,11 @@ API 僅供本機使用；除 CORS 預檢（`OPTIONS`）外，所有請求都必�
 `/api/portfolio/summary` 支援 `?date=YYYY-MM-DD` 回溯指定日期、`?base=USD` 切換計價幣別、`?account_id=1` 只看單一帳戶。交易列表的 `?account_id=1` 會同時比對證券帳戶與資金帳戶；另有 `?cash_account_id=1` 只看資金帳戶。`allocation_by_class` 依資產屬性（股票／債券／現金／其他）統計：股票、債券、現金標的由 `asset_type` 決定，ETF 則取標的的 `asset_class`（`stock|bond|cash|other`，未設定視為股票）。`allocation_by_exposure` 依曝險幣別（`exposure_currency`，未設定時同 `currency`）統計；`allocation_by_currency` 與 `totals_by_currency` 仍以計價／交易幣別計算。`allocation_by_region` 只統計資產屬性為股票的持倉（`region`，未設定時依 `market`），`pct` 以股票市值合計（`stock_value`）為分母。`holdings` 為逐帳戶部位，`holdings_aggregated` 為同一標的跨帳戶合併後的部位（供總覽持倉明細使用）。
 
 `/api/portfolio/history` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（`to` 預設今天）、`?base=USD` 與 `?interval=day|week|month`（預設 `day`）；一律以所有帳戶總資產計算，不支援 `account_id`。省略 `from` 代表從最早交易日開始，比最早交易日更早的 `from` 也會自動調到最早交易日。週／月以該週／月最後一天取樣；日期格式錯誤回 `invalid_date`，`interval` 錯誤回 `invalid_interval`，`from > to` 回 `invalid_range`。回傳 `from`、`to`、`base_currency`、`interval`、`points`（`date`、`total_value`、`securities_value`、`cash_value`）與 `warnings`。
+
+為避免過度耗用資源，歷史走勢按實際資料範圍限制為最多 100 × 366 天，
+日取樣最多 10 × 366 天；收入及 IRR 報表最多 100 × 366 天。超出限制回
+`date_range_too_large`；API 請求本文上限為 1 MiB。同一後端程序不會同時執行兩個
+市場更新，重疊請求回 `market_update_in_progress`（429）；此限制不跨程序。
 
 `/api/transactions/transfer` 接受 `{ "from_account_id": 1, "to_account_id": 2, "trade_date": "YYYY-MM-DD", "amount": 1000, "to_amount": 30000, "note": "選填" }`；`amount` 必須大於 0，兩帳戶不可相同。同幣別時可省略 `to_amount`；不同幣別時必填，否則回 `to_amount_required`。成功回傳 `{ "transactions": [轉出, 轉入] }`。`PATCH /api/transactions/transfer/:group_id` 接受相同欄位並一次更新兩筆；群組不存在回 `transfer_group_not_found`。交易列表可用 `?transfer_group_id=<group_id>` 取出整個轉帳群。
 

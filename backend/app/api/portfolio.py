@@ -4,8 +4,10 @@ from datetime import date
 
 from flask import Blueprint, current_app, jsonify, request
 
+from ..extensions import db
+from ..models import Transaction
 from ..services.portfolio import INTERVALS, build_net_worth_history, build_portfolio
-from .common import error
+from .common import error, range_too_large
 
 bp = Blueprint("portfolio", __name__, url_prefix="/portfolio")
 
@@ -41,6 +43,15 @@ def history():
         end = date.fromisoformat(raw_to) if raw_to else date.today()
     except ValueError:
         return error("invalid_date", 400)
+
+    first = db.session.execute(db.select(db.func.min(Transaction.trade_date))).scalar()
+    effective_start = max(start, first) if start and first else (start or first or end)
+    if effective_start <= end and range_too_large(effective_start, end):
+        return error("date_range_too_large", 400)
+    if interval == "day" and (end - effective_start).days > 10 * 366:
+        return error("date_range_too_large", 400)
+    if end.year == 9999:
+        return error("date_range_too_large", 400)
 
     try:
         return jsonify(build_net_worth_history(start, end, base, interval))
