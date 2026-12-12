@@ -4,7 +4,7 @@ from datetime import date
 
 from pydantic import BaseModel, Field, field_validator
 
-from .models import ACCOUNT_TYPES, ASSET_TYPES, TXN_TYPES
+from .models import ACCOUNT_TYPES, ASSET_CLASSES, ASSET_TYPES, TXN_TYPES
 
 AssetType = str
 TxnType = str
@@ -60,6 +60,7 @@ class InstrumentIn(BaseModel):
     symbol: str = Field(min_length=1, max_length=32)
     name: str = ""
     asset_type: str = "stock"
+    asset_class: str | None = None
     currency: str = "TWD"
     market: str = "TW"
     exchange: str | None = None
@@ -81,6 +82,13 @@ class InstrumentIn(BaseModel):
             raise ValueError(f"asset_type must be one of {ASSET_TYPES}")
         return v
 
+    @field_validator("asset_class")
+    @classmethod
+    def check_asset_class(cls, v: str | None) -> str | None:
+        if v is not None and v not in ASSET_CLASSES:
+            raise ValueError(f"asset_class must be one of {ASSET_CLASSES}")
+        return v
+
     @field_validator("currency")
     @classmethod
     def up(cls, v: str) -> str:
@@ -96,6 +104,7 @@ class InstrumentUpdate(BaseModel):
     symbol: str | None = Field(default=None, min_length=1, max_length=32)
     name: str | None = None
     asset_type: str | None = None
+    asset_class: str | None = None
     currency: str | None = None
     market: str | None = None
     exchange: str | None = None
@@ -115,6 +124,13 @@ class InstrumentUpdate(BaseModel):
     def check_asset(cls, v: str | None) -> str | None:
         if v is not None and v not in ASSET_TYPES:
             raise ValueError(f"asset_type must be one of {ASSET_TYPES}")
+        return v
+
+    @field_validator("asset_class")
+    @classmethod
+    def check_asset_class(cls, v: str | None) -> str | None:
+        if v is not None and v not in ASSET_CLASSES:
+            raise ValueError(f"asset_class must be one of {ASSET_CLASSES}")
         return v
 
     @field_validator("currency")

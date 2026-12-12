@@ -17,7 +17,7 @@
 - IRR 報表：以總資產計算年、月與自訂期間的年化內部報酬率（XIRR），並顯示自首次投入以來 IRR
 - 淨值走勢：報表頁以日／週／月呈現總資產變化，預設近一年，並標示期間增減（含存提款，不等於損益）
 - 多幣別：以 TWD 為基準幣別，自動用匯率換算
-- 資產配置：依標的類型、幣別、帳戶統計
+- 資產配置：依資產屬性（股票／債券／現金／其他）、幣別、帳戶統計；ETF 可個別指定為債券型
 - 市場資料：一鍵自動更新最近交易日價格與匯率（同日期自動覆蓋）
 - 歷史回補：CLI 一次補齊每日收盤價與歷史匯率，讓 `?date=` 回溯估值生效（只補缺漏，手動值不覆蓋）
 - 提醒：缺價格或匯率時會標示並以成本／1 換算
@@ -146,7 +146,7 @@ cd backend
 | GET/POST | `/api/fx-rates` | 匯率列表 / 新增或覆蓋 |
 | GET | `/api/meta` | 枚舉值、基準幣別 |
 
-`/api/portfolio/summary` 支援 `?date=YYYY-MM-DD` 回溯指定日期、`?base=USD` 切換計價幣別、`?account_id=1` 只看單一帳戶。交易列表的 `?account_id=1` 會同時比對證券帳戶與資金帳戶；另有 `?cash_account_id=1` 只看資金帳戶。
+`/api/portfolio/summary` 支援 `?date=YYYY-MM-DD` 回溯指定日期、`?base=USD` 切換計價幣別、`?account_id=1` 只看單一帳戶。交易列表的 `?account_id=1` 會同時比對證券帳戶與資金帳戶；另有 `?cash_account_id=1` 只看資金帳戶。`allocation_by_class` 依資產屬性（股票／債券／現金／其他）統計：股票、債券、現金標的由 `asset_type` 決定，ETF 則取標的的 `asset_class`（`stock|bond|cash|other`，未設定視為股票）。
 
 `/api/portfolio/history` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（`to` 預設今天）、`?base=USD` 與 `?interval=day|week|month`（預設 `day`）；一律以所有帳戶總資產計算，不支援 `account_id`。省略 `from` 代表從最早交易日開始，比最早交易日更早的 `from` 也會自動調到最早交易日。週／月以該週／月最後一天取樣；日期格式錯誤回 `invalid_date`，`interval` 錯誤回 `invalid_interval`，`from > to` 回 `invalid_range`。回傳 `from`、`to`、`base_currency`、`interval`、`points`（`date`、`total_value`、`securities_value`、`cash_value`）與 `warnings`。
 

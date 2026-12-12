@@ -388,6 +388,49 @@ def test_realized_pnl_survives_closed_position(app):
         assert portfolio["cash_value"] == pytest.approx(4_990)
 
 
+def test_allocation_uses_asset_class(app):
+    with app.app_context():
+        account = Account(name="A", currency="TWD")
+        equity_etf = Instrument(
+            symbol="EQ", name="EQ", asset_type="etf", asset_class="stock",
+            currency="TWD", market="TW",
+        )
+        bond_etf = Instrument(
+            symbol="BND", name="BND", asset_type="etf", asset_class="bond",
+            currency="TWD", market="TW",
+        )
+        default_etf = Instrument(
+            symbol="ETF", name="ETF", asset_type="etf", currency="TWD", market="TW"
+        )
+        stock = Instrument(symbol="S", name="S", asset_type="stock", currency="TWD", market="TW")
+        db.session.add_all([account, equity_etf, bond_etf, default_etf, stock])
+        db.session.commit()
+
+        db.session.add_all(
+            [
+                _txn(account, type="deposit", trade_date=date(2024, 1, 1), gross_amount=6_500),
+                _txn(account, equity_etf, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=100, gross_amount=1_000),
+                _txn(account, bond_etf, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=200, gross_amount=2_000),
+                _txn(account, default_etf, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=50, gross_amount=500),
+                _txn(account, stock, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=300, gross_amount=3_000),
+            ]
+        )
+        db.session.commit()
+
+        portfolio = build_portfolio(date(2024, 12, 31), "TWD")
+        allocation = {s["key"]: s["value"] for s in portfolio["allocation_by_class"]}
+
+        assert allocation == {"stock": pytest.approx(4_500), "bond": pytest.approx(2_000)}
+        by_symbol = {h["symbol"]: h["asset_class"] for h in portfolio["holdings"]}
+        assert by_symbol == {"EQ": "stock", "BND": "bond", "ETF": "stock", "S": "stock"}
+        assert {h["symbol"]: h["asset_class_label"] for h in portfolio["holdings"]} == {
+            "EQ": "股票",
+            "BND": "債券",
+            "ETF": "股票",
+            "S": "股票",
+        }
+
+
 def test_api_edit_transaction(app):
     client = app.test_client()
     account = client.post("/api/accounts", json={"name": "A", "currency": "TWD"}).get_json()

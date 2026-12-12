@@ -5,6 +5,7 @@ import {
   createInstrument,
   deleteInstrument,
   updateInstrument,
+  type AssetClass,
   type AssetType,
   type Instrument,
 } from "../lib/api";
@@ -28,6 +29,7 @@ const EMPTY = {
   symbol: "",
   name: "",
   asset_type: "stock" as AssetType,
+  asset_class: "stock" as AssetClass,
   currency: "TWD",
   market: "TW",
   exchange: "",
@@ -52,6 +54,7 @@ function toForm(i: Instrument): FormState {
     symbol: i.symbol,
     name: i.name ?? "",
     asset_type: i.asset_type,
+    asset_class: i.asset_class ?? "stock",
     currency: i.currency,
     market: i.market,
     exchange: i.exchange ?? "",
@@ -117,6 +120,7 @@ export default function Instruments() {
       symbol: form.symbol,
       name: form.name,
       asset_type: form.asset_type,
+      asset_class: form.asset_type === "etf" ? form.asset_class : null,
       currency: form.currency,
       market: form.market,
       exchange: form.exchange || null,
@@ -176,11 +180,12 @@ export default function Instruments() {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
+            <table className="w-full min-w-[880px] text-sm">
               <thead>
                 <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
                   <th className="px-5 py-2.5 font-medium">標的</th>
                   <th className="px-3 py-2.5 font-medium">類型</th>
+                  <th className="px-3 py-2.5 font-medium">資產屬性</th>
                   <th className="px-3 py-2.5 font-medium">市場</th>
                   <th className="px-3 py-2.5 font-medium">幣別</th>
                   <th className="px-3 py-2.5 font-medium">債券 / 現金資訊</th>
@@ -200,6 +205,9 @@ export default function Instruments() {
                         {meta?.asset_types.find((t) => t.value === i.asset_type)?.label ??
                           i.asset_type}
                       </Badge>
+                    </td>
+                    <td className="px-3 py-3">
+                      <Badge tone={i.asset_class ?? i.asset_type}>{i.asset_class_label}</Badge>
                     </td>
                     <td className="px-3 py-3 text-slate-600">{i.market || "—"}</td>
                     <td className="px-3 py-3 text-slate-600">{i.currency}</td>
@@ -315,6 +323,24 @@ export default function Instruments() {
               </Select>
             </Field>
           </div>
+
+          {form.asset_type === "etf" ? (
+            <Field
+              label="資產屬性"
+              hint="用於總覽的資產配置；債券型 ETF 請選債券。"
+            >
+              <Select
+                value={form.asset_class}
+                onChange={(e) => set("asset_class", e.target.value)}
+              >
+                {meta?.asset_classes.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
 
           {form.asset_type === "bond" ? (
             <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-4">

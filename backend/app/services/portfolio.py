@@ -22,7 +22,16 @@ from datetime import date, timedelta
 from sqlalchemy import or_
 
 from ..extensions import db
-from ..models import ASSET_LABELS, Account, FxRate, Instrument, Price, Transaction
+from ..models import (
+    ASSET_CLASS_LABELS,
+    ASSET_LABELS,
+    Account,
+    FxRate,
+    Instrument,
+    Price,
+    Transaction,
+    instrument_asset_class,
+)
 from .cashflow import CASH_INCOME, cash_flow, funding_account_id, gross_amount
 from .positions import apply_txn, new_state
 
@@ -307,6 +316,7 @@ def build_portfolio(
         cost_basis_by_currency[currency] += cost_basis
         unrealized_by_currency[currency] += unrealized
 
+        asset_class = instrument_asset_class(instrument)
         holdings.append(
             {
                 "account_id": holding_account_id,
@@ -316,6 +326,8 @@ def build_portfolio(
                 "name": instrument.name,
                 "asset_type": instrument.asset_type,
                 "asset_label": ASSET_LABELS.get(instrument.asset_type, instrument.asset_type),
+                "asset_class": asset_class,
+                "asset_class_label": ASSET_CLASS_LABELS.get(asset_class, asset_class),
                 "market": instrument.market,
                 "currency": instrument.currency,
                 "quantity": round(quantity, 6),
@@ -378,15 +390,15 @@ def build_portfolio(
             round(position["value_base"] / total_value * 100, 2) if total_value else 0.0
         )
 
-    by_type: dict[str, float] = defaultdict(float)
+    by_class: dict[str, float] = defaultdict(float)
     by_currency: dict[str, float] = defaultdict(float)
     by_account: dict[str, float] = defaultdict(float)
     for holding in holdings:
-        by_type[holding["asset_type"]] += holding["market_value_base"]
+        by_class[holding["asset_class"]] += holding["market_value_base"]
         by_currency[holding["currency"]] += holding["market_value_base"]
         by_account[holding["account_name"] or "-"] += holding["market_value_base"]
     for position in cash_positions:
-        by_type["cash"] += position["value_base"]
+        by_class["cash"] += position["value_base"]
         by_currency[position["currency"]] += position["value_base"]
         by_account[position["account_name"] or "-"] += position["value_base"]
 
@@ -452,7 +464,7 @@ def build_portfolio(
         "accounts_count": 1 if account_id is not None else len(accounts),
         "holdings": holdings,
         "cash_positions": cash_positions,
-        "allocation_by_type": slices(by_type, ASSET_LABELS),
+        "allocation_by_class": slices(by_class, ASSET_CLASS_LABELS),
         "allocation_by_currency": slices(by_currency),
         "allocation_by_account": slices(by_account),
         "warnings": warnings,

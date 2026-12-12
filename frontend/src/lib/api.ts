@@ -1,5 +1,6 @@
 export type AccountType = "broker" | "bank" | "cash";
 export type AssetType = "stock" | "etf" | "bond" | "cash";
+export type AssetClass = "stock" | "bond" | "cash" | "other";
 export type TxnType =
   | "buy"
   | "sell"
@@ -29,6 +30,8 @@ export interface Instrument {
   symbol: string;
   name: string;
   asset_type: AssetType;
+  asset_class: AssetClass | null;
+  asset_class_label: string;
   currency: string;
   market: string;
   exchange: string | null;
@@ -87,6 +90,8 @@ export interface Holding {
   name: string;
   asset_type: AssetType;
   asset_label: string;
+  asset_class: AssetClass;
+  asset_class_label: string;
   market: string;
   currency: string;
   quantity: number;
@@ -155,7 +160,7 @@ export interface PortfolioSummary {
   accounts_count: number;
   holdings: Holding[];
   cash_positions: CashPosition[];
-  allocation_by_type: AllocationSlice[];
+  allocation_by_class: AllocationSlice[];
   allocation_by_currency: AllocationSlice[];
   allocation_by_account: AllocationSlice[];
   warnings: string[];
@@ -164,6 +169,7 @@ export interface PortfolioSummary {
 export interface Meta {
   base_currency: string;
   asset_types: { value: AssetType; label: string }[];
+  asset_classes: { value: AssetClass; label: string }[];
   account_types: { value: AccountType; label: string }[];
   transaction_types: { value: TxnType; label: string }[];
   markets: string[];

@@ -37,6 +37,13 @@ TXN_TYPES = (
 CASH_TXNS = {"dividend", "interest", "deposit", "withdraw", "fee", "tax", "transfer_in", "transfer_out"}
 
 ASSET_LABELS = {"stock": "股票", "etf": "ETF", "bond": "債券", "cash": "現金"}
+ASSET_CLASSES = ("stock", "bond", "cash", "other")
+ASSET_CLASS_LABELS = {
+    "stock": ASSET_LABELS["stock"],
+    "bond": ASSET_LABELS["bond"],
+    "cash": ASSET_LABELS["cash"],
+    "other": "其他",
+}
 ACCOUNT_LABELS = {"broker": "證券帳戶", "bank": "銀行帳戶", "cash": "現金帳戶"}
 TXN_LABELS = {
     "buy": "買入",
@@ -55,6 +62,18 @@ TXN_LABELS = {
 
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def instrument_asset_class(instrument: "Instrument") -> str:
+    """Asset-allocation bucket.
+
+    ETFs can be equity, bond, cash or other, so they carry an explicit
+    ``asset_class`` override (defaulting to equity). Every other instrument type
+    is already its own asset class.
+    """
+    if instrument.asset_type == "etf":
+        return instrument.asset_class or "stock"
+    return instrument.asset_type
 
 
 def _value(v):
@@ -105,6 +124,8 @@ class Instrument(SerializerMixin, db.Model):
     symbol: Mapped[str] = mapped_column(String(32), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     asset_type: Mapped[str] = mapped_column(String(20), default="stock", nullable=False)
+    # Optional allocation override; only meaningful for ETFs (equity/bond/cash/other).
+    asset_class: Mapped[str | None] = mapped_column(String(20))
     currency: Mapped[str] = mapped_column(String(3), default="TWD", nullable=False)
     market: Mapped[str] = mapped_column(String(16), default="TW", nullable=False)
     exchange: Mapped[str | None] = mapped_column(String(32))
@@ -134,6 +155,8 @@ class Instrument(SerializerMixin, db.Model):
     def to_dict(self) -> dict:
         data = super().to_dict()
         data["label"] = self.label
+        asset_class = instrument_asset_class(self)
+        data["asset_class_label"] = ASSET_CLASS_LABELS.get(asset_class, asset_class)
         return data
 
 

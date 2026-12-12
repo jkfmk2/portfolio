@@ -151,13 +151,13 @@ export default function Dashboard() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-3">
-          <CardHeader title="資產配置" subtitle="依標的類型" />
+          <CardHeader title="資產配置" subtitle="依資產屬性" />
           <div className="grid items-center gap-2 p-4 sm:grid-cols-2">
             <div className="h-60">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={s.allocation_by_type}
+                    data={s.allocation_by_class}
                     dataKey="value"
                     nameKey="label"
                     innerRadius={62}
@@ -165,7 +165,7 @@ export default function Dashboard() {
                     paddingAngle={2}
                     strokeWidth={0}
                   >
-                    {s.allocation_by_type.map((slice, index) => (
+                    {s.allocation_by_class.map((slice, index) => (
                       <Cell key={slice.key} fill={PIE_COLORS[index % PIE_COLORS.length]} />
                     ))}
                   </Pie>
@@ -181,7 +181,7 @@ export default function Dashboard() {
               </ResponsiveContainer>
             </div>
             <ul className="space-y-3">
-              {s.allocation_by_type.map((slice, index) => (
+              {s.allocation_by_class.map((slice, index) => (
                 <li key={slice.key}>
                   <div className="flex items-center justify-between text-sm">
                     <span className="flex items-center gap-2 text-slate-600">
@@ -200,7 +200,7 @@ export default function Dashboard() {
                   </p>
                 </li>
               ))}
-              {s.allocation_by_type.length === 0 ? (
+              {s.allocation_by_class.length === 0 ? (
                 <li className="text-sm text-slate-400">尚無資料</li>
               ) : null}
             </ul>
