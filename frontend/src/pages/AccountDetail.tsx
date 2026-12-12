@@ -259,6 +259,9 @@ export default function AccountDetail() {
                     </td>
                     <td className="px-2 py-3 sm:px-3">
                       <Badge tone={h.asset_type}>{h.asset_label}</Badge>
+                      {h.asset_class === "stock" ? (
+                        <p className="mt-0.5 text-[10px] text-slate-400">{h.region_label}</p>
+                      ) : null}
                     </td>
                     <td className="tabular px-2 py-3 text-right text-slate-700 sm:px-3">
                       {fmtQty(h.quantity)}

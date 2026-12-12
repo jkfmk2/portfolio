@@ -1,6 +1,15 @@
 export type AccountType = "broker" | "bank" | "cash";
 export type AssetType = "stock" | "etf" | "bond" | "cash";
 export type AssetClass = "stock" | "bond" | "cash" | "other";
+export type Region =
+  | "global"
+  | "us"
+  | "tw"
+  | "jp"
+  | "eu"
+  | "cn"
+  | "em"
+  | "other";
 export type TxnType =
   | "buy"
   | "sell"
@@ -34,6 +43,8 @@ export interface Instrument {
   asset_class_label: string;
   currency: string;
   exposure_currency: string | null;
+  region: Region | null;
+  region_label: string;
   market: string;
   exchange: string | null;
   face_value: number | null;
@@ -96,6 +107,8 @@ export interface Holding {
   market: string;
   currency: string;
   exposure_currency: string;
+  region: Region;
+  region_label: string;
   quantity: number;
   avg_cost: number;
   price: number;
@@ -165,7 +178,9 @@ export interface PortfolioSummary {
   allocation_by_class: AllocationSlice[];
   allocation_by_currency: AllocationSlice[];
   allocation_by_exposure: AllocationSlice[];
+  allocation_by_region: AllocationSlice[];
   allocation_by_account: AllocationSlice[];
+  stock_value: number;
   warnings: string[];
 }
 
@@ -176,6 +191,8 @@ export interface Meta {
   account_types: { value: AccountType; label: string }[];
   transaction_types: { value: TxnType; label: string }[];
   markets: string[];
+  market_regions: Record<string, Region>;
+  regions: { value: Region; label: string }[];
   currencies: string[];
 }
 

@@ -4,7 +4,7 @@ from datetime import date
 
 from pydantic import BaseModel, Field, field_validator
 
-from .models import ACCOUNT_TYPES, ASSET_CLASSES, ASSET_TYPES, TXN_TYPES
+from .models import ACCOUNT_TYPES, ASSET_CLASSES, ASSET_TYPES, REGIONS, TXN_TYPES
 
 AssetType = str
 TxnType = str
@@ -63,6 +63,7 @@ class InstrumentIn(BaseModel):
     asset_class: str | None = None
     currency: str = "TWD"
     exposure_currency: str | None = None
+    region: str | None = None
     market: str = "TW"
     exchange: str | None = None
     face_value: float | None = None
@@ -105,6 +106,16 @@ class InstrumentIn(BaseModel):
             raise ValueError("exposure_currency must be a 3-letter code")
         return v
 
+    @field_validator("region")
+    @classmethod
+    def check_region(cls, v: str | None) -> str | None:
+        if not v:
+            return None
+        v = v.lower()
+        if v not in REGIONS:
+            raise ValueError(f"region must be one of {REGIONS}")
+        return v
+
     @field_validator("market")
     @classmethod
     def up_market(cls, v: str) -> str:
@@ -118,6 +129,7 @@ class InstrumentUpdate(BaseModel):
     asset_class: str | None = None
     currency: str | None = None
     exposure_currency: str | None = None
+    region: str | None = None
     market: str | None = None
     exchange: str | None = None
     face_value: float | None = None
@@ -158,6 +170,16 @@ class InstrumentUpdate(BaseModel):
         v = v.upper()
         if len(v) != 3:
             raise ValueError("exposure_currency must be a 3-letter code")
+        return v
+
+    @field_validator("region")
+    @classmethod
+    def check_region(cls, v: str | None) -> str | None:
+        if not v:
+            return None
+        v = v.lower()
+        if v not in REGIONS:
+            raise ValueError(f"region must be one of {REGIONS}")
         return v
 
     @field_validator("market")

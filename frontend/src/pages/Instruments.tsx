@@ -32,6 +32,7 @@ const EMPTY = {
   asset_class: "stock" as AssetClass,
   currency: "TWD",
   exposure_currency: "",
+  region: "",
   market: "TW",
   exchange: "",
   face_value: "",
@@ -50,6 +51,9 @@ type FormState = typeof EMPTY;
 const numberText = (value: number | null | undefined) =>
   value == null ? "" : String(value);
 
+const assetClassOf = (i: Instrument): AssetClass =>
+  i.asset_class ?? (i.asset_type === "etf" ? "stock" : i.asset_type);
+
 function toForm(i: Instrument): FormState {
   return {
     symbol: i.symbol,
@@ -58,6 +62,7 @@ function toForm(i: Instrument): FormState {
     asset_class: i.asset_class ?? "stock",
     currency: i.currency,
     exposure_currency: i.exposure_currency ?? "",
+    region: i.region ?? "",
     market: i.market,
     exchange: i.exchange ?? "",
     face_value: numberText(i.face_value),
@@ -83,6 +88,10 @@ export default function Instruments() {
 
   const set = (key: keyof typeof EMPTY, value: string) =>
     setForm((prev) => ({ ...prev, [key]: value }));
+
+  const isStockForm =
+    form.asset_type === "stock" ||
+    (form.asset_type === "etf" && form.asset_class === "stock");
 
   const valueByInstrument = useMemo(() => {
     const map = new Map<number, number>();
@@ -126,6 +135,7 @@ export default function Instruments() {
       currency: form.currency,
       exposure_currency:
         form.asset_type === "cash" ? null : form.exposure_currency || null,
+      region: isStockForm ? form.region || null : null,
       market: form.market,
       exchange: form.exchange || null,
       note: form.note || null,
@@ -156,6 +166,10 @@ export default function Instruments() {
     setForm(toForm(i));
     setOpen(true);
   };
+
+  const defaultRegion = meta?.market_regions[form.market] ?? "other";
+  const defaultRegionLabel =
+    meta?.regions.find((r) => r.value === defaultRegion)?.label ?? "其他";
 
   return (
     <div>
@@ -212,6 +226,12 @@ export default function Instruments() {
                     </td>
                     <td className="px-3 py-3">
                       <Badge tone={i.asset_class ?? i.asset_type}>{i.asset_class_label}</Badge>
+                      {assetClassOf(i) === "stock" ? (
+                        <p className="mt-0.5 text-[10px] text-slate-400">
+                          {i.region_label}
+                          {i.region ? "" : "（依市場）"}
+                        </p>
+                      ) : null}
                     </td>
                     <td className="px-3 py-3 text-slate-600">{i.market || "—"}</td>
                     <td className="px-3 py-3 text-slate-600">
@@ -362,6 +382,22 @@ export default function Instruments() {
                 {meta?.asset_classes.map((c) => (
                   <option key={c.value} value={c.value}>
                     {c.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
+
+          {isStockForm ? (
+            <Field
+              label="地區"
+              hint="用於總覽的股票地區配置；留空表示依市場。"
+            >
+              <Select value={form.region} onChange={(e) => set("region", e.target.value)}>
+                <option value="">依市場（{defaultRegionLabel}）</option>
+                {meta?.regions.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
                   </option>
                 ))}
               </Select>

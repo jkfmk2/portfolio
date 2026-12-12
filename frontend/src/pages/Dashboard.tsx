@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowDownRight,
@@ -82,6 +82,7 @@ function Stat({
 }
 
 export default function Dashboard() {
+  const [allocView, setAllocView] = useState<"class" | "region">("class");
   const { data, isLoading, error } = useSummary();
 
   if (isLoading) return <Loading />;
@@ -90,6 +91,8 @@ export default function Dashboard() {
   const s = data;
   const currency = s.base_currency;
   const positive = s.unrealized_pnl >= 0;
+  const isRegionView = allocView === "region";
+  const allocation = isRegionView ? s.allocation_by_region : s.allocation_by_class;
 
   return (
     <div>
@@ -151,13 +154,48 @@ export default function Dashboard() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-3">
-          <CardHeader title="資產配置" subtitle="依資產屬性" />
+          <CardHeader
+            title="資產配置"
+            subtitle={
+              isRegionView
+                ? `股票部位依地區，佔股票市值 ${fmtMoney(s.stock_value, currency)}`
+                : "依資產屬性"
+            }
+            action={
+              <div className="flex shrink-0 rounded-lg bg-slate-100 p-0.5 text-[11px] font-medium">
+                <button
+                  type="button"
+                  onClick={() => setAllocView("class")}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 transition",
+                    isRegionView
+                      ? "text-slate-500 hover:text-slate-700"
+                      : "bg-white text-slate-800 shadow-sm",
+                  )}
+                >
+                  資產屬性
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAllocView("region")}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 transition",
+                    isRegionView
+                      ? "bg-white text-slate-800 shadow-sm"
+                      : "text-slate-500 hover:text-slate-700",
+                  )}
+                >
+                  股票地區
+                </button>
+              </div>
+            }
+          />
           <div className="grid items-center gap-2 p-4 sm:grid-cols-2">
             <div className="h-60">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={s.allocation_by_class}
+                    data={allocation}
                     dataKey="value"
                     nameKey="label"
                     innerRadius={62}
@@ -165,7 +203,7 @@ export default function Dashboard() {
                     paddingAngle={2}
                     strokeWidth={0}
                   >
-                    {s.allocation_by_class.map((slice, index) => (
+                    {allocation.map((slice, index) => (
                       <Cell key={slice.key} fill={PIE_COLORS[index % PIE_COLORS.length]} />
                     ))}
                   </Pie>
@@ -181,7 +219,7 @@ export default function Dashboard() {
               </ResponsiveContainer>
             </div>
             <ul className="space-y-3">
-              {s.allocation_by_class.map((slice, index) => (
+              {allocation.map((slice, index) => (
                 <li key={slice.key}>
                   <div className="flex items-center justify-between text-sm">
                     <span className="flex items-center gap-2 text-slate-600">
@@ -200,8 +238,15 @@ export default function Dashboard() {
                   </p>
                 </li>
               ))}
-              {s.allocation_by_class.length === 0 ? (
-                <li className="text-sm text-slate-400">尚無資料</li>
+              {allocation.length === 0 ? (
+                <li className="text-sm text-slate-400">
+                  {isRegionView ? "尚無股票部位" : "尚無資料"}
+                </li>
+              ) : null}
+              {isRegionView && allocation.length > 0 ? (
+                <li className="text-[10px] text-slate-400">
+                  僅含股票部位；債券與現金不列入。
+                </li>
               ) : null}
             </ul>
           </div>
@@ -328,6 +373,9 @@ export default function Dashboard() {
                     </td>
                     <td className="px-3 py-3">
                       <Badge tone={h.asset_type}>{h.asset_label}</Badge>
+                      {h.asset_class === "stock" ? (
+                        <p className="mt-0.5 text-[10px] text-slate-400">{h.region_label}</p>
+                      ) : null}
                     </td>
                     <td className="tabular px-3 py-3 text-right text-slate-700">
                       {fmtQty(h.quantity)}

@@ -64,19 +64,19 @@ def seed_demo() -> None:
     instruments = {
         "2330": Instrument(
             symbol="2330", name="台積電", asset_type="stock", currency="TWD",
-            market="TW", exchange="TWSE",
+            region="tw", market="TW", exchange="TWSE",
         ),
         "0050": Instrument(
             symbol="0050", name="元大台灣50", asset_type="etf", currency="TWD",
-            market="TW", exchange="TWSE",
+            region="tw", market="TW", exchange="TWSE",
         ),
         "VOO": Instrument(
             symbol="VOO", name="Vanguard S&P 500 ETF", asset_type="etf", currency="USD",
-            market="US", exchange="NYSEARCA",
+            region="us", market="US", exchange="NYSEARCA",
         ),
         "AAPL": Instrument(
             symbol="AAPL", name="Apple Inc.", asset_type="stock", currency="USD",
-            market="US", exchange="NASDAQ",
+            region="us", market="US", exchange="NASDAQ",
         ),
         "US10Y": Instrument(
             symbol="US10Y-2033", name="美國公債 4.5% 2033", asset_type="bond",

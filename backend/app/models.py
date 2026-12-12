@@ -44,6 +44,19 @@ ASSET_CLASS_LABELS = {
     "cash": ASSET_LABELS["cash"],
     "other": "其他",
 }
+REGIONS = ("global", "us", "tw", "jp", "eu", "cn", "em", "other")
+REGION_LABELS = {
+    "global": "全球型",
+    "us": "美國",
+    "tw": "台灣",
+    "jp": "日本",
+    "eu": "歐洲",
+    "cn": "中國",
+    "em": "新興市場",
+    "other": "其他",
+}
+# Fallback used when an instrument has no explicit region.
+MARKET_REGIONS = {"TW": "tw", "US": "us", "JP": "jp", "HK": "cn", "OTHER": "other"}
 ACCOUNT_LABELS = {"broker": "證券帳戶", "bank": "銀行帳戶", "cash": "現金帳戶"}
 TXN_LABELS = {
     "buy": "買入",
@@ -83,6 +96,17 @@ def instrument_exposure_currency(instrument: "Instrument") -> str:
     assets are USD, so it can override this without changing valuation.
     """
     return instrument.exposure_currency or instrument.currency
+
+
+def instrument_region(instrument: "Instrument") -> str:
+    """Equity region bucket; defaults to the listing market.
+
+    The market alone cannot describe cross-listed funds (00662 trades in Taiwan
+    but tracks NASDAQ), so an explicit ``region`` wins when present.
+    """
+    if instrument.region:
+        return instrument.region
+    return MARKET_REGIONS.get(instrument.market, "other")
 
 
 def _value(v):
@@ -138,6 +162,8 @@ class Instrument(SerializerMixin, db.Model):
     currency: Mapped[str] = mapped_column(String(3), default="TWD", nullable=False)
     # Economic currency exposure; NULL means the trading currency above.
     exposure_currency: Mapped[str | None] = mapped_column(String(3))
+    # Equity region (global/us/tw/...); NULL falls back to ``market``.
+    region: Mapped[str | None] = mapped_column(String(8))
     market: Mapped[str] = mapped_column(String(16), default="TW", nullable=False)
     exchange: Mapped[str | None] = mapped_column(String(32))
     # Bond specific
@@ -168,6 +194,8 @@ class Instrument(SerializerMixin, db.Model):
         data["label"] = self.label
         asset_class = instrument_asset_class(self)
         data["asset_class_label"] = ASSET_CLASS_LABELS.get(asset_class, asset_class)
+        region = instrument_region(self)
+        data["region_label"] = REGION_LABELS.get(region, region)
         return data
 
 

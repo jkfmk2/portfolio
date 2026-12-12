@@ -464,6 +464,103 @@ def test_currency_exposure_uses_exposure_currency(app):
         assert by_symbol == {"00662": "USD", "2330": "TWD"}
 
 
+def test_region_allocation_only_counts_stocks(app):
+    with app.app_context():
+        account = Account(name="A", currency="TWD")
+        tw_stock = Instrument(
+            symbol="2330", name="TSMC", asset_type="stock", currency="TWD",
+            region="tw", market="TW",
+        )
+        us_stock = Instrument(
+            symbol="AAPL", name="Apple", asset_type="stock", currency="TWD",
+            region="us", market="US",
+        )
+        bond_etf = Instrument(
+            symbol="VGIT", name="Bond", asset_type="etf", asset_class="bond",
+            currency="TWD", region="us", market="US",
+        )
+        db.session.add_all([account, tw_stock, us_stock, bond_etf])
+        db.session.commit()
+
+        db.session.add_all(
+            [
+                _txn(account, type="deposit", trade_date=date(2024, 1, 1), gross_amount=3_000),
+                _txn(account, tw_stock, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=50, gross_amount=500),
+                _txn(account, us_stock, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=100, gross_amount=1_000),
+                _txn(account, bond_etf, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=70, gross_amount=700),
+            ]
+        )
+        db.session.commit()
+
+        portfolio = build_portfolio(date(2024, 12, 31), "TWD")
+        region = {s["key"]: s for s in portfolio["allocation_by_region"]}
+
+        assert set(region) == {"tw", "us"}
+        assert region["tw"]["value"] == pytest.approx(500)
+        assert region["us"]["value"] == pytest.approx(1_000)
+        assert region["tw"]["label"] == "台灣"
+        assert region["tw"]["pct"] == pytest.approx(500 / 1_500 * 100, abs=0.01)
+        assert region["us"]["pct"] == pytest.approx(1_000 / 1_500 * 100, abs=0.01)
+        assert portfolio["stock_value"] == pytest.approx(1_500)
+
+
+def test_region_defaults_to_market_but_can_be_overridden(app):
+    with app.app_context():
+        account = Account(name="A", currency="TWD")
+        tw_default = Instrument(
+            symbol="0050", name="TW50", asset_type="etf", currency="TWD", market="TW"
+        )
+        tw_listed_us = Instrument(
+            symbol="00662", name="NASDAQ", asset_type="etf", currency="TWD",
+            region="us", market="TW",
+        )
+        db.session.add_all([account, tw_default, tw_listed_us])
+        db.session.commit()
+
+        db.session.add_all(
+            [
+                _txn(account, type="deposit", trade_date=date(2024, 1, 1), gross_amount=500),
+                _txn(account, tw_default, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=20, gross_amount=200),
+                _txn(account, tw_listed_us, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=30, gross_amount=300),
+            ]
+        )
+        db.session.commit()
+
+        portfolio = build_portfolio(date(2024, 12, 31), "TWD")
+        by_symbol = {h["symbol"]: (h["region"], h["region_label"]) for h in portfolio["holdings"]}
+
+        assert by_symbol == {"0050": ("tw", "台灣"), "00662": ("us", "美國")}
+        region = {s["key"]: s["value"] for s in portfolio["allocation_by_region"]}
+        assert region == {"tw": pytest.approx(200), "us": pytest.approx(300)}
+
+
+def test_api_instrument_region_roundtrip(app):
+    client = app.test_client()
+    created = client.post(
+        "/api/instruments",
+        json={
+            "symbol": "00662",
+            "asset_type": "etf",
+            "currency": "TWD",
+            "market": "TW",
+            "region": "us",
+        },
+    )
+    assert created.status_code == 201
+    body = created.get_json()
+    assert body["region"] == "us"
+    assert body["region_label"] == "美國"
+
+    updated = client.patch(
+        f"/api/instruments/{body['id']}", json={"region": "global"}
+    ).get_json()
+    assert updated["region"] == "global"
+    assert updated["region_label"] == "全球型"
+
+    bad = client.patch(f"/api/instruments/{body['id']}", json={"region": "mars"})
+    assert bad.status_code == 400
+
+
 def test_api_edit_transaction(app):
     client = app.test_client()
     account = client.post("/api/accounts", json={"name": "A", "currency": "TWD"}).get_json()
