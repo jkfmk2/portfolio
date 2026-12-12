@@ -66,7 +66,7 @@ frontend/
 ```powershell
 # 1. 安裝後端依賴
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements-lock.txt
 
 # 2. 安裝前端依賴
 cd frontend
@@ -92,6 +92,11 @@ npm run dev
 ```
 
 或直接執行 `.\dev.ps1` 一次開兩個視窗。
+
+後端直接執行 `run.py` 時預設不啟用除錯模式；開發時若有需要，可明確使用
+`flask --app run.py --debug run --port 5001`。不要在對外開放的服務啟用除錯模式。
+`backend/requirements-lock.txt` 鎖定目前 Windows / Python 3.13 測試環境的直接與間接依賴；
+更新依賴後應重新產生鎖定檔、執行測試並檢查已知漏洞。
 
 ### 清空資料 / 重置
 
@@ -128,6 +133,12 @@ cd backend
 - **帳戶幣別**：僅做為顯示與交易表單預設；修改帳戶幣別不會改寫既有交易的記帳幣別。
 
 ## 主要 API
+
+API 僅供本機使用；除 CORS 預檢（`OPTIONS`）外，所有請求都必須帶
+`X-Portfolio-Request: 1` 標頭。瀏覽器來源僅允許本機前端
+`http://localhost:5173`、`http://127.0.0.1:5173` 與本機後端的 5001 埠；
+其他來源會被拒絕。此標頭不是密碼，不能防止本機其他程式存取 API，
+也不能取代對外部署所需的登入驗證。
 
 | Method | Path | 說明 |
 |---|---|---|
@@ -230,6 +241,7 @@ cd backend
 ## 注意事項
 
 - 目前沒有登入機制，設計為本機單人使用。
+- Flask 未設定預設 `SECRET_KEY`，目前功能不依賴 session。未來若使用 session 等簽章功能，須先透過環境變數或 `backend/.env` 設定穩定、隨機且保密的 `SECRET_KEY`；不可使用開發預設值。
 - 所有資料在 `backend/data/app.db`，備份直接複製這個檔案即可。
 - 「市場資料自動更新」只抓最近交易日；過去日期若沒有歷史價格，仍會以平均成本估值。需要補歷史時請執行 `flask backfill-market`。
 - `db.create_all()` 不會修改既有資料表。升級既有 DB 時請確認 `transactions` 已有 `cash_account_id`；沒有就執行：

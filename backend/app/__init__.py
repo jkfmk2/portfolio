@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from flask_cors import CORS
 
 from .cli import register_cli
@@ -15,7 +15,28 @@ def create_app(config_object: type = Config) -> Flask:
     app.json.sort_keys = False
 
     db.init_app(app)
-    CORS(app, resources={r"/api/*": {"origins": "*"}})
+    app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1", "[::1]"]
+    allowed_origins = {
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:5001",
+        "http://127.0.0.1:5001",
+    }
+    CORS(app, resources={r"/api/*": {"origins": sorted(allowed_origins)}},
+         allow_headers=["Content-Type", "X-Portfolio-Request"])
+
+    @app.before_request
+    def protect_api():
+        if not request.path.startswith("/api/"):
+            return None
+        origin = request.headers.get("Origin")
+        if origin is not None and origin not in allowed_origins:
+            return jsonify({"error": "forbidden_origin"}), 403
+        # Browsers cannot send this header cross-origin without a successful
+        # preflight. OPTIONS must remain available for trusted origins.
+        if request.method != "OPTIONS" and request.headers.get("X-Portfolio-Request") != "1":
+            return jsonify({"error": "missing_request_header"}), 403
+        return None
 
     from .api import register_blueprints
 

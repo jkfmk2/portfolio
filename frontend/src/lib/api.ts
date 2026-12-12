@@ -426,11 +426,12 @@ export interface MarketUpdateResult {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = new Headers(init?.headers);
+  headers.set("X-Portfolio-Request", "1");
+  if (init?.body) headers.set("Content-Type", "application/json");
   const res = await fetch(`/api${path}`, {
     ...init,
-    headers: init?.body
-      ? { "Content-Type": "application/json", ...(init.headers ?? {}) }
-      : init?.headers,
+    headers,
   });
   if (!res.ok) {
     const body = await res.json().catch(() => null);

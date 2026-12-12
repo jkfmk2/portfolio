@@ -11,7 +11,7 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class Config:
-    SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-secret")
+    SECRET_KEY = os.getenv("SECRET_KEY") or None
     SQLALCHEMY_DATABASE_URI = os.getenv(
         "DATABASE_URL", f"sqlite:///{(DATA_DIR / 'app.db').as_posix()}"
     )
