@@ -392,10 +392,32 @@ cd backend
 
 ## 測試
 
+後端（從專案根目錄開始）：
+
 ```powershell
 cd backend
 ..\.venv\Scripts\python.exe -m pytest -q
 ```
+
+前端使用 Playwright，包含 API client／日期邏輯測試與 Chromium 端對端流程測試。
+先完成後端 `.venv` 及依賴安裝，再從專案根目錄執行：
+
+```powershell
+cd frontend
+npm ci
+npx playwright install chromium
+npm test
+```
+
+`npm test` 會依序建置正式版、檢查測試程式型別，再執行測試。測試自動啟動
+`127.0.0.1:4174` 的前端與 `127.0.0.1:5012` 的專用後端，每次使用新的暫存
+SQLite 資料庫、每個瀏覽器案例重建測試資料；不讀取正式 `.env`、加密設定或個人投資資料。
+測試連接埠若被占用會直接失敗，不會沿用既有服務。
+
+涵蓋交易新增／編輯、同幣別及跨幣別配對轉帳、查詢失敗／空資料／重試、選單查詢失敗、
+市場更新冷卻、`Retry-After`、API 錯誤資訊及重試策略。市場資料使用固定測試回應。
+失敗時會保留截圖和 trace，可用 `npm run test:report` 查看 HTML 報告。
+詳細覆蓋範圍與單獨執行方式見 [`frontend/tests/README.md`](frontend/tests/README.md)。
 
 ## 建議的下一步
 

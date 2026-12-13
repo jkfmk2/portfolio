@@ -17,6 +17,8 @@ backend/data/encrypted-db.path
 # Node
 node_modules/
 frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
 npm-debug.log*
 
 # Editor / OS

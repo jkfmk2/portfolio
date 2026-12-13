@@ -10,7 +10,7 @@ Local-only, single-user portfolio tracker: Flask API + React SPA as two independ
 - Both at once: `.\dev.ps1`.
 - Tests, from `backend/`: `..\.venv\Scripts\python.exe -m pytest -q`
   Single test: `..\.venv\Scripts\python.exe -m pytest tests/test_portfolio.py::test_sell_realizes_pnl -q`
-- Frontend verification is `npm run build` (`tsc && vite build`). There is no linter and no frontend test runner.
+- Frontend: `npm test` builds production assets, type-checks tests, and runs Playwright API/logic + Chromium E2E tests. First install Chromium with `npx playwright install chromium`. The suite uses temporary SQLite data and dedicated ports 4174/5012; never point it at personal data. See `frontend/tests/README.md`. `npm run build` remains the build-only check; there is no linter.
 - Use `--no-reload` for background Flask runs; the reloader starts a child process that otherwise keeps port 5001 busy.
 
 ## Critical gotchas

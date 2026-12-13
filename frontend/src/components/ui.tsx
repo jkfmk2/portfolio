@@ -6,6 +6,7 @@ import type {
   TextareaHTMLAttributes,
 } from "react";
 import { X } from "lucide-react";
+import { useId } from "react";
 import clsx from "clsx";
 
 export const cn = (...args: Parameters<typeof clsx>) => clsx(...args);
@@ -216,10 +217,14 @@ export function Modal({
   footer?: ReactNode;
   width?: string;
 }) {
+  const titleId = useId();
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/40 p-4 backdrop-blur-[2px] sm:items-center">
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         className={cn(
           "relative my-8 w-full rounded-2xl bg-white shadow-xl",
           width,
@@ -227,7 +232,7 @@ export function Modal({
       >
         <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-4">
           <div>
-            <h3 className="text-base font-semibold text-slate-900">{title}</h3>
+            <h3 id={titleId} className="text-base font-semibold text-slate-900">{title}</h3>
             {description ? (
               <p className="mt-0.5 text-xs text-slate-400">{description}</p>
             ) : null}

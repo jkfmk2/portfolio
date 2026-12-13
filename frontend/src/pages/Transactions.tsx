@@ -43,9 +43,27 @@ export default function Transactions() {
   const [instrumentId, setInstrumentId] = useState("");
   const [type, setType] = useState("");
 
-  const { data: accounts } = useAccounts();
-  const { data: instruments } = useInstruments();
-  const { data: meta } = useMeta();
+  const accountQuery = useAccounts();
+  const instrumentQuery = useInstruments();
+  const metaQuery = useMeta();
+  const { data: accounts } = accountQuery;
+  const { data: instruments } = instrumentQuery;
+  const { data: meta } = metaQuery;
+  const lookups = [
+    { label: "帳戶選單", query: accountQuery },
+    { label: "標的選單", query: instrumentQuery },
+    { label: "交易選項", query: metaQuery },
+  ];
+  const lookupFailed = lookups.some(({ query }) => Boolean(query.error));
+  const formReady = Boolean(accounts?.length && instruments && meta && !lookupFailed);
+  const lookupErrors = lookups.map(({ label, query }) => query.error ? (
+    <ErrorBanner
+      key={label}
+      message={`無法載入${label}：${query.error.message}`}
+      onRetry={() => { void query.refetch(); }}
+      retrying={query.isFetching}
+    />
+  ) : null);
   const { data, isLoading, error, refetch, isFetching } = useTransactions({
     account_id: accountId ? Number(accountId) : undefined,
     instrument_id: instrumentId ? Number(instrumentId) : undefined,
@@ -119,16 +137,18 @@ export default function Transactions() {
             <Button
               variant="secondary"
               onClick={openTransfer}
-              disabled={(accounts?.length ?? 0) < 2 || !meta}
+              disabled={(accounts?.length ?? 0) < 2 || !formReady}
             >
               <ArrowLeftRight size={16} /> 轉帳
             </Button>
-            <Button onClick={openCreate} disabled={!accounts?.length || !meta}>
+            <Button onClick={openCreate} disabled={!formReady}>
               <Plus size={16} /> 新增交易
             </Button>
           </div>
         }
       />
+
+      {lookupErrors}
 
       {accounts && accounts.length === 0 ? (
         <Card>
@@ -288,6 +308,7 @@ export default function Transactions() {
                         <td className="sticky right-0 border-l border-slate-100 bg-white px-5 py-3 text-right group-hover:bg-slate-50">
                           <div className="flex justify-end gap-1">
                             <button
+                              disabled={!formReady}
                               onClick={() => openEdit(t)}
                               className="rounded-lg p-1.5 text-slate-300 transition hover:bg-slate-100 hover:text-slate-700"
                               aria-label="編輯"
@@ -333,7 +354,7 @@ export default function Transactions() {
         }}
         width="max-w-lg"
       >
-        {transferGroupError ? (
+        {lookupFailed ? lookupErrors : transferGroupError ? (
           <div className="p-4">
             <ErrorBanner message={transferGroupError.message} onRetry={() => { void refetchTransferGroup(); }} retrying={transferGroupFetching} />
           </div>
