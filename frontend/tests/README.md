@@ -18,6 +18,10 @@ npx playwright install chromium
 npm test
 ```
 
+Windows 沙箱若重新導向 LOCALAPPDATA，Playwright 設定會在預設快取目錄不存在時，
+嘗試使用使用者家目錄下既有的 `AppData/Local/ms-playwright` 快取。也可明確設定
+`PLAYWRIGHT_BROWSERS_PATH` 指向已安裝對應版本 Chromium 的快取；明確設定優先。
+
 `npm test` 包含 `npm run build`、`npm run test:types` 和完整測試。
 前端 TypeScript 及測試程式各自有型別檢查；不將測試程式打包進產品。
 

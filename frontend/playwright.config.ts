@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
@@ -6,6 +8,17 @@ import { defineConfig, devices } from "@playwright/test";
 const root = path.dirname(fileURLToPath(import.meta.url));
 const python = path.resolve(root, "..", ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
 process.env.PORTFOLIO_E2E_TOKEN ??= randomUUID();
+
+// Windows sandboxed shells can redirect LOCALAPPDATA away from the installed
+// Playwright browsers. Keep an explicit cache selection and the normal default
+// when present, otherwise reuse the cache under the user's home directory.
+if (process.platform === "win32" && process.env.PLAYWRIGHT_BROWSERS_PATH === undefined) {
+  const userCache = path.join(homedir(), "AppData", "Local", "ms-playwright");
+  const defaultCache = path.join(process.env.LOCALAPPDATA ?? path.dirname(userCache), "ms-playwright");
+  if (!existsSync(defaultCache) && existsSync(userCache)) {
+    process.env.PLAYWRIGHT_BROWSERS_PATH = userCache;
+  }
+}
 
 export default defineConfig({
   testDir: "./tests",

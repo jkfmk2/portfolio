@@ -1,12 +1,12 @@
 import pytest
 
 from app import create_app
-from app.config import Config
+from tests.config import TestConfigBase
 
 
 @pytest.fixture()
 def client(tmp_path):
-    class TestConfig(Config):
+    class TestConfig(TestConfigBase):
         TESTING = True
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{(tmp_path / 'bonds.db').as_posix()}"
     app = create_app(TestConfig, initialize=True)

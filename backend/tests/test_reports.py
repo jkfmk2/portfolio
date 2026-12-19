@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from app import create_app
-from app.config import Config
+from tests.config import TestConfigBase
 from app.extensions import db
 from app.models import Account, FxRate, Instrument, Transaction
 from app.services.portfolio import build_portfolio
@@ -14,7 +14,7 @@ from app.services.reports import build_income_report
 
 @pytest.fixture()
 def app(tmp_path):
-    class TestConfig(Config):
+    class TestConfig(TestConfigBase):
         TESTING = True
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
         BASE_CURRENCY = "TWD"

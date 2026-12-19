@@ -12,7 +12,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app import create_app
-from app.config import Config
+from tests.config import TestConfigBase
 from app.extensions import db
 from app.models import Account, FxRate, Instrument, Price, Setting, Transaction
 from app import schema
@@ -81,7 +81,7 @@ def assert_encryption(engine):
 
 
 def config_for(engine):
-    class TestConfig(Config):
+    class TestConfig(TestConfigBase):
         TESTING = True
         SQLALCHEMY_DATABASE_URI = engine.url
 

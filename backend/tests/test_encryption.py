@@ -6,7 +6,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
 
 from app import create_app
-from app.config import Config
+from tests.config import TestConfigBase
 from encrypt_db import encrypt_copy
 from db_tool import activate, status
 
@@ -55,14 +55,14 @@ def test_flask_can_use_encrypted_database(tmp_path):
     source = tmp_path / "app.db"
     target = tmp_path / "encrypted.db"
 
-    class PlainConfig(Config):
+    class PlainConfig(TestConfigBase):
         TESTING = True
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{source.as_posix()}"
 
     create_app(PlainConfig, initialize=True)
     encrypt_copy(source, target, "strong test password")
 
-    class EncryptedConfig(Config):
+    class EncryptedConfig(TestConfigBase):
         TESTING = True
         SQLALCHEMY_DATABASE_URI = URL.create(
             "sqlite+pysqlcipher", password="strong test password", database=str(target)

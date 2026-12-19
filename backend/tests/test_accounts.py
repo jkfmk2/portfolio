@@ -3,14 +3,14 @@ from __future__ import annotations
 import pytest
 
 from app import create_app
-from app.config import Config
+from tests.config import TestConfigBase
 from app.extensions import db
 from app.models import Account
 
 
 @pytest.fixture()
 def app(tmp_path):
-    class TestConfig(Config):
+    class TestConfig(TestConfigBase):
         TESTING = True
         SQLALCHEMY_DATABASE_URI = f"sqlite:///{(tmp_path / 'test.db').as_posix()}"
         BASE_CURRENCY = "TWD"
