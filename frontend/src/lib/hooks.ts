@@ -24,10 +24,11 @@ export function useInstruments() {
   return useQuery({ queryKey: ["instruments"], queryFn: listInstruments });
 }
 
-export function useTransactions(filters: TransactionFilters = {}) {
+export function useTransactions(filters: TransactionFilters = {}, enabled = true) {
   return useQuery({
     queryKey: ["transactions", filters],
     queryFn: () => listTransactions(filters),
+    enabled,
   });
 }
 

@@ -8,10 +8,10 @@ import {
   TriangleAlert,
   Wallet,
 } from "lucide-react";
-import { useAccounts, useMeta, useSummary, useTransactions } from "../lib/hooks";
+import { useAccounts, useMeta, useSummary } from "../lib/hooks";
 import BondPositions from "../components/BondPositions";
+import TransactionLedger from "../components/TransactionLedger";
 import {
-  fmtDate,
   fmtMoney,
   fmtNumber,
   fmtPct,
@@ -30,18 +30,6 @@ import {
   cn,
 } from "../components/ui";
 
-const TONE: Record<string, string> = {
-  buy: "buy",
-  sell: "sell",
-  redeem: "sell",
-  dividend: "income",
-  interest: "income",
-  deposit: "move",
-  withdraw: "move",
-  transfer_in: "move",
-  transfer_out: "move",
-};
-
 export default function AccountDetail() {
   const params = useParams();
   const parsed = Number(params.id);
@@ -52,13 +40,9 @@ export default function AccountDetail() {
   const summaryQuery = useSummary(undefined, undefined, accountId);
   const { data: accounts, isLoading: accountsLoading } = accountsQuery;
   const { data: summary, isLoading, error } = summaryQuery;
-  const transactionsQuery = useTransactions({ account_id: accountId, limit: 300 });
-  const { data: txns } = transactionsQuery;
   const { data: meta } = useMeta();
 
   const account = accounts?.find((a) => a.id === accountId);
-  const labels = new Map<string, string>();
-  meta?.transaction_types.forEach((t) => labels.set(t.value, t.label));
 
   if (accountsQuery.error) return <ErrorBanner message={`無法載入帳戶：${accountsQuery.error.message}`} onRetry={() => { void accountsQuery.refetch(); }} retrying={accountsQuery.isFetching} />;
   if (accountsLoading) return <Loading />;
@@ -371,89 +355,7 @@ export default function AccountDetail() {
         )}
       </Card>
 
-      <Card className="mt-4">
-        <CardHeader
-          title="相關交易"
-          subtitle={txns ? `${txns.total} 筆，包含以此帳戶為證券或資金帳戶的交易` : undefined}
-        />
-        {transactionsQuery.error ? (
-          <ErrorBanner message={`無法載入交易：${transactionsQuery.error.message}`} onRetry={() => { void transactionsQuery.refetch(); }} retrying={transactionsQuery.isFetching} />
-        ) : transactionsQuery.isLoading ? (
-          <Loading />
-        ) : !txns || txns.items.length === 0 ? (
-          <EmptyState title="尚無相關交易" />
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full table-fixed text-xs">
-              <colgroup>
-                <col className="w-[10%]" />
-                <col className="w-[10%]" />
-                <col className="w-[10%]" />
-                <col className="w-[14%]" />
-                <col className="w-[11%]" />
-                <col className="w-[10%]" />
-                <col className="w-[14%]" />
-                <col className="w-[21%]" />
-              </colgroup>
-              <thead>
-                <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
-                  <th className="px-2 py-2.5 font-medium sm:px-3">日期</th>
-                  <th className="px-2 py-2.5 font-medium sm:px-3">類型</th>
-                  <th className="px-2 py-2.5 font-medium sm:px-3">標的</th>
-                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">成交金額</th>
-                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">手續費</th>
-                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">稅費</th>
-                  <th className="px-2 py-2.5 text-right font-medium sm:px-3">淨額</th>
-                  <th className="px-2 py-2.5 font-medium sm:px-3">資金帳戶</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-50">
-                {txns.items.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-50/60">
-                    <td className="tabular px-2 py-3 text-slate-600 sm:px-3">
-                      {fmtDate(t.trade_date)}
-                    </td>
-                    <td className="px-2 py-3 sm:px-3">
-                      <Badge tone={TONE[t.type] ?? "neutral"}>
-                        {labels.get(t.type) ?? t.type}
-                      </Badge>
-                    </td>
-                    <td className="truncate px-2 py-3 text-slate-700 sm:px-3" title={t.instrument_symbol ?? undefined}>
-                      {t.instrument_symbol ?? "—"}
-                    </td>
-                    <td className="tabular px-2 py-3 text-right text-slate-700 sm:px-3">
-                      {fmtMoney(t.gross_amount, t.currency, 2)}
-                    </td>
-                    <td className="tabular px-2 py-3 text-right text-slate-600 sm:px-3">
-                      {t.fee ? fmtMoney(t.fee, t.currency, 2) : "—"}
-                    </td>
-                    <td className="tabular px-2 py-3 text-right text-slate-600 sm:px-3">
-                      {t.tax ? fmtMoney(t.tax, t.currency, 2) : "—"}
-                    </td>
-                    <td
-                      className={cn(
-                        "tabular px-2 py-3 text-right font-medium sm:px-3",
-                        t.cash_flow && t.cash_flow > 0 ? "text-emerald-600" : "text-slate-700",
-                      )}
-                    >
-                      {t.cash_flow === null
-                        ? "—"
-                        : `${t.cash_flow > 0 ? "+" : ""}${fmtMoney(
-                            t.cash_flow,
-                            t.currency,
-                            2,
-                          )}`}
-                    </td>
-                    <td className="truncate px-2 py-3 text-[11px] text-slate-500 sm:px-3" title={t.funding_account_name ?? undefined}>
-                      {t.cash_account_id ? t.funding_account_name : "同證券帳戶"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+      <TransactionLedger key={accountId} accountId={accountId} />
     </div>
   );
 }

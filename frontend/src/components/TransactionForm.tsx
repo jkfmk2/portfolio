@@ -43,6 +43,7 @@ export default function TransactionForm({
   meta,
   initial,
   initialType,
+  defaultAccountId,
   preset,
   transferOut,
   transferIn,
@@ -54,6 +55,7 @@ export default function TransactionForm({
   meta: Meta;
   initial?: Transaction;
   initialType?: FormType;
+  defaultAccountId?: number;
   preset?: TradePreset;
   transferOut?: Transaction;
   transferIn?: Transaction;
@@ -64,6 +66,7 @@ export default function TransactionForm({
   const pairedTransfer = Boolean(transferOut && transferIn && transferOut.transfer_group_id);
   const formInitial = pairedTransfer ? transferOut : initial;
   const seed = formInitial ?? preset;
+  const seedAccountId = seed?.account_id ?? defaultAccountId ?? accounts[0]?.id;
   const seedInstrument = instruments.find((i) => i.id === seed?.instrument_id);
   const seedPercent = formInitial?.type !== "split" && seedInstrument?.quote_convention === "percent" && seedInstrument.face_value;
   const [requestId] = useState(() => crypto.randomUUID());
@@ -72,12 +75,12 @@ export default function TransactionForm({
     pairedTransfer ? TRANSFER_TYPE : (initial?.type ?? initialType ?? "buy"),
   );
   const [accountId, setAccountId] = useState(
-    String(seed?.account_id ?? accounts[0]?.id ?? ""),
+    String(seedAccountId ?? ""),
   );
   const [toAccountId, setToAccountId] = useState(
     pairedTransfer
       ? String(transferIn?.account_id ?? "")
-      : String(accounts.find((a) => a.id !== (formInitial?.account_id ?? accounts[0]?.id))?.id ?? ""),
+      : String(accounts.find((a) => a.id !== seedAccountId)?.id ?? ""),
   );
   const [cashAccountId, setCashAccountId] = useState(
     formInitial?.cash_account_id ? String(formInitial.cash_account_id) : "",
