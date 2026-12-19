@@ -35,7 +35,7 @@ npm run test:report
 ```
 
 直接執行 Playwright 不會重建 `dist`，修改產品程式後請先 `npm run build`。
-目前共 37 個案例（14 個 API／邏輯測試、23 個瀏覽器流程測試）。
+目前共 38 個案例（14 個 API／邏輯測試、24 個瀏覽器流程測試）。
 不以自動重跑掩蓋失敗；冷卻測試使用 Playwright clock 推進時間，不實際等候 60 秒。
 
 ## 覆蓋
@@ -47,6 +47,7 @@ npm run test:report
 | `e2e/transactions.spec.ts` | 有資金帳戶的買入新增及編輯、負數手續費／稅額、驗證失敗保留表單、重新整理後的資料、同幣別／跨幣別轉帳雙腿新增編輯刪除 |
 | `e2e/account-transactions.spec.ts` | 帳戶詳情交易預設、交易及資金帳戶相關性、新增編輯刪除、同幣別／跨幣別轉帳、組合篩選、日期驗證及分頁 |
 | `e2e/bonds.spec.ts` | 零息債主檔、總面額與百分比報價輸入、編輯還原、價格換算、到期提醒及兌付 |
+| `e2e/instruments.spec.ts` | 股票標的資產屬性預設、舊資料編輯、分類修改與地區欄位 |
 | `e2e/query-errors.spec.ts` | 有限自動重試、手動重試及等待狀態、失敗與空資料的區別、帳戶／標的／價格／匯率及交易選單失敗、配對轉帳查詢失敗 |
 | `e2e/market-update.spec.ts` | 更新成功後重新查詢、60 秒冷卻、429 Retry-After 秒數及日期、5xx 後冷卻、一般 4xx 後解除冷卻 |
 

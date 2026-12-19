@@ -401,16 +401,19 @@ def test_allocation_uses_asset_class(app):
             symbol="ETF", name="ETF", asset_type="etf", currency="TWD", market="TW"
         )
         stock = Instrument(symbol="S", name="S", asset_type="stock", currency="TWD", market="TW")
-        db.session.add_all([account, equity_etf, bond_etf, default_etf, stock])
+        bond_stock = Instrument(symbol="BS", name="BS", asset_type="stock", asset_class="bond",
+                                currency="TWD", market="US")
+        db.session.add_all([account, equity_etf, bond_etf, default_etf, stock, bond_stock])
         db.session.commit()
 
         db.session.add_all(
             [
-                _txn(account, type="deposit", trade_date=date(2024, 1, 1), gross_amount=6_500),
+                _txn(account, type="deposit", trade_date=date(2024, 1, 1), gross_amount=7_500),
                 _txn(account, equity_etf, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=100, gross_amount=1_000),
                 _txn(account, bond_etf, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=200, gross_amount=2_000),
                 _txn(account, default_etf, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=50, gross_amount=500),
                 _txn(account, stock, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=300, gross_amount=3_000),
+                _txn(account, bond_stock, type="buy", trade_date=date(2024, 1, 1), quantity=10, price=100, gross_amount=1_000),
             ]
         )
         db.session.commit()
@@ -418,14 +421,17 @@ def test_allocation_uses_asset_class(app):
         portfolio = build_portfolio(date(2024, 12, 31), "TWD")
         allocation = {s["key"]: s["value"] for s in portfolio["allocation_by_class"]}
 
-        assert allocation == {"stock": pytest.approx(4_500), "bond": pytest.approx(2_000)}
+        assert allocation == {"stock": pytest.approx(4_500), "bond": pytest.approx(3_000)}
+        assert portfolio["stock_value"] == pytest.approx(4_500)
+        assert {r["key"] for r in portfolio["allocation_by_region"]} == {"tw"}
         by_symbol = {h["symbol"]: h["asset_class"] for h in portfolio["holdings"]}
-        assert by_symbol == {"EQ": "stock", "BND": "bond", "ETF": "stock", "S": "stock"}
+        assert by_symbol == {"EQ": "stock", "BND": "bond", "ETF": "stock", "S": "stock", "BS": "bond"}
         assert {h["symbol"]: h["asset_class_label"] for h in portfolio["holdings"]} == {
             "EQ": "股票",
             "BND": "債券",
             "ETF": "股票",
             "S": "股票",
+            "BS": "債券",
         }
 
 

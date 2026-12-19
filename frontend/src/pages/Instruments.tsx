@@ -57,8 +57,11 @@ type FormState = typeof EMPTY;
 const numberText = (value: number | null | undefined) =>
   value == null ? "" : String(value);
 
+const hasAssetClass = (type: AssetType): type is "stock" | "etf" =>
+  type === "stock" || type === "etf";
+
 const assetClassOf = (i: Instrument): AssetClass =>
-  i.asset_class ?? (i.asset_type === "etf" ? "stock" : i.asset_type);
+  hasAssetClass(i.asset_type) ? i.asset_class ?? "stock" : i.asset_type;
 
 function toForm(i: Instrument): FormState {
   return {
@@ -100,9 +103,8 @@ export default function Instruments() {
   const set = (key: keyof typeof EMPTY, value: string) =>
     setForm((prev) => ({ ...prev, [key]: value }));
 
-  const isStockForm =
-    form.asset_type === "stock" ||
-    (form.asset_type === "etf" && form.asset_class === "stock");
+  const canSetAssetClass = hasAssetClass(form.asset_type);
+  const isStockForm = canSetAssetClass && form.asset_class === "stock";
 
   const valueByInstrument = useMemo(() => {
     const map = new Map<number, number>();
@@ -142,7 +144,7 @@ export default function Instruments() {
       symbol: form.symbol,
       name: form.name,
       asset_type: form.asset_type,
-      asset_class: form.asset_type === "etf" ? form.asset_class : null,
+      asset_class: canSetAssetClass ? form.asset_class : null,
       currency: form.currency,
       exposure_currency:
         form.asset_type === "cash" ? null : form.exposure_currency || null,
@@ -243,7 +245,7 @@ export default function Instruments() {
                       </Badge>
                     </td>
                     <td className="px-3 py-3">
-                      <Badge tone={i.asset_class ?? i.asset_type}>{i.asset_class_label}</Badge>
+                      <Badge tone={assetClassOf(i)}>{i.asset_class_label}</Badge>
                       {assetClassOf(i) === "stock" ? (
                         <p className="mt-0.5 text-[10px] text-slate-400">
                           {i.region_label}
@@ -388,10 +390,10 @@ export default function Instruments() {
             ) : null}
           </div>
 
-          {form.asset_type === "etf" ? (
+          {canSetAssetClass ? (
             <Field
               label="資產屬性"
-              hint="用於總覽的資產配置；債券型 ETF 請選債券。"
+              hint="用於總覽的資產配置，預設為股票。"
             >
               <Select
                 value={form.asset_class}

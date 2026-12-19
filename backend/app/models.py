@@ -82,11 +82,10 @@ def utcnow() -> datetime:
 def instrument_asset_class(instrument: "Instrument") -> str:
     """Asset-allocation bucket.
 
-    ETFs can be equity, bond, cash or other, so they carry an explicit
-    ``asset_class`` override (defaulting to equity). Every other instrument type
-    is already its own asset class.
+    Stocks and ETFs can override their allocation bucket with ``asset_class``
+    (defaulting to stock). Bonds and cash use their instrument type.
     """
-    if instrument.asset_type == "etf":
+    if instrument.asset_type in ("stock", "etf"):
         return instrument.asset_class or "stock"
     return instrument.asset_type
 
@@ -159,7 +158,7 @@ class Instrument(SerializerMixin, db.Model):
     symbol: Mapped[str] = mapped_column(String(32), nullable=False)
     name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     asset_type: Mapped[str] = mapped_column(String(20), default="stock", nullable=False)
-    # Optional allocation override; only meaningful for ETFs (equity/bond/cash/other).
+    # Optional allocation override for stocks and ETFs (stock/bond/cash/other).
     asset_class: Mapped[str | None] = mapped_column(String(20))
     currency: Mapped[str] = mapped_column(String(3), default="TWD", nullable=False)
     # Economic currency exposure; NULL means the trading currency above.

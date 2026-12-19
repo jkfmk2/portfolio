@@ -115,3 +115,22 @@ def test_update_missing_instrument_returns_404(app):
     response = client.patch("/api/instruments/999", json={"name": "X"})
     assert response.status_code == 404
     assert response.get_json()["error"] == "instrument_not_found"
+
+
+def test_stock_asset_class_defaults_and_can_be_updated(app):
+    client = app.test_client()
+    response = client.post("/api/instruments", json={"symbol": "STOCK"})
+    assert response.status_code == 201
+    instrument = response.get_json()
+    assert instrument["asset_type"] == "stock"
+    assert instrument["asset_class_label"] == "股票"
+
+    path = f"/api/instruments/{instrument['id']}"
+    response = client.patch(path, json={"asset_class": "bond"})
+    assert response.status_code == 200
+    assert response.get_json()["asset_class_label"] == "債券"
+    assert client.get(path).get_json()["asset_class"] == "bond"
+
+    response = client.patch(path, json={"asset_class": None})
+    assert response.status_code == 200
+    assert response.get_json()["asset_class_label"] == "股票"
