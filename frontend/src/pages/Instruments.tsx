@@ -37,6 +37,11 @@ const EMPTY = {
   market: "TW",
   exchange: "",
   face_value: "",
+  bond_kind: "",
+  quote_convention: "",
+  cusip: "",
+  day_count: "",
+  issue_quote: "",
   coupon_rate: "",
   coupon_frequency: "2",
   maturity_date: "",
@@ -67,6 +72,11 @@ function toForm(i: Instrument): FormState {
     market: i.market,
     exchange: i.exchange ?? "",
     face_value: numberText(i.face_value),
+    bond_kind: i.bond_kind ?? "",
+    quote_convention: i.quote_convention ?? "",
+    cusip: i.cusip ?? "",
+    day_count: i.day_count ?? "",
+    issue_quote: numberText(i.issue_quote),
     coupon_rate: numberText(i.coupon_rate),
     coupon_frequency: numberText(i.coupon_frequency),
     maturity_date: i.maturity_date ?? "",
@@ -142,6 +152,11 @@ export default function Instruments() {
       note: form.note || null,
     };
     const isBond = form.asset_type === "bond";
+    payload.bond_kind = isBond ? form.bond_kind || null : null;
+    payload.quote_convention = isBond ? form.quote_convention || null : null;
+    payload.cusip = isBond ? form.cusip.toUpperCase() || null : null;
+    payload.day_count = isBond ? form.day_count || null : null;
+    payload.issue_quote = isBond && form.issue_quote ? Number(form.issue_quote) : null;
     payload.face_value = isBond && form.face_value ? Number(form.face_value) : null;
     payload.coupon_rate = isBond && form.coupon_rate ? Number(form.coupon_rate) : null;
     payload.coupon_frequency =
@@ -411,6 +426,31 @@ export default function Instruments() {
             <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-4">
               <p className="mb-3 text-xs font-semibold text-amber-700">債券資訊</p>
               <div className="grid grid-cols-2 gap-3">
+                <Field label="債券種類">
+                  <Select value={form.bond_kind} onChange={(e) => {
+                    const kind = e.target.value;
+                    setForm((prev) => ({ ...prev, bond_kind: kind,
+                      ...(kind === "zero_coupon" ? {
+                        coupon_rate: "0", coupon_frequency: "", quote_convention: "percent",
+                        face_value: prev.face_value || "1000", day_count: prev.day_count || "Act/360",
+                      } : {}),
+                    }));
+                  }}>
+                    <option value="">未分類</option>
+                    <option value="zero_coupon">零息國庫券</option>
+                    <option value="coupon">付息債券</option>
+                  </Select>
+                </Field>
+                <Field label="報價方式" hint="舊資料請確認每單位面額；設定只影響輸入方式。">
+                  <Select value={form.quote_convention} onChange={(e) => set("quote_convention", e.target.value)}>
+                    <option value="">未設定（沿用實際單價）</option>
+                    <option value="unit">每單位實際金額</option>
+                    <option value="percent">面額百分比（100 = 平價）</option>
+                  </Select>
+                </Field>
+                <Field label="CUSIP"><Input value={form.cusip} onChange={(e) => set("cusip", e.target.value)} maxLength={9} /></Field>
+                <Field label="日數慣例"><Input value={form.day_count} onChange={(e) => set("day_count", e.target.value)} placeholder="Act/360" /></Field>
+                <Field label="原始發行報價" hint="僅供參考，不作買入成本。"><Input type="number" step="any" value={form.issue_quote} onChange={(e) => set("issue_quote", e.target.value)} /></Field>
                 <Field label="面額（每單位）">
                   <Input
                     type="number"
@@ -425,6 +465,7 @@ export default function Instruments() {
                     type="number"
                     step="any"
                     value={form.coupon_rate}
+                    disabled={form.bond_kind === "zero_coupon"}
                     onChange={(e) => set("coupon_rate", e.target.value)}
                     placeholder="4.5"
                   />
@@ -434,6 +475,7 @@ export default function Instruments() {
                     type="number"
                     step="1"
                     value={form.coupon_frequency}
+                    disabled={form.bond_kind === "zero_coupon"}
                     onChange={(e) => set("coupon_frequency", e.target.value)}
                   />
                 </Field>

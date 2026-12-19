@@ -20,6 +20,7 @@ from encrypt_db import verify_encrypted
 
 TEST_KEY = "migration test ' 密碼"
 MODELS = (Account, Instrument, Transaction, Price, FxRate, Setting)
+BOND_COLUMNS = {"bond_kind", "quote_convention", "cusip", "day_count", "issue_quote"}
 
 
 @pytest.fixture(params=["sqlite", "sqlite+pysqlcipher"], ids=["plain", "encrypted"])
@@ -53,13 +54,17 @@ def legacy_database(engine):
             FxRate(base_currency="USD", quote_currency="TWD", date=date(2024, 1, 2), rate=31.5),
         ])
         session.commit()
+    # Reconstruct the pre-bond legacy shape after inserting the fixture rows.
+    with engine.begin() as connection:
+        for column in BOND_COLUMNS:
+            connection.exec_driver_sql(f"ALTER TABLE instruments DROP COLUMN {column}")
 
 
 def rows(engine):
     with engine.connect() as connection:
         return {
             model.__tablename__: connection.execute(
-                select(model.__table__).order_by(*model.__table__.primary_key)
+                select(*[c for c in model.__table__.columns if c.name not in BOND_COLUMNS]).order_by(*model.__table__.primary_key)
             ).all()
             for model in MODELS
         }
@@ -118,9 +123,25 @@ def test_legacy_baseline_preserves_all_data_and_existing_settings(engine):
     schema.baseline_database(engine)
     schema.baseline_database(engine)
     schema.upgrade_database(engine)
-    assert schema.database_status(engine)["revision"] == schema.BASELINE
+    assert schema.database_status(engine)["revision"] == "0002_bonds"
     assert rows(engine) == before
     assert_encryption(engine)
+
+
+def test_bond_upgrade_preserves_legacy_units_prices_and_nullable_metadata(engine):
+    legacy_database(engine)
+    with engine.begin() as connection:
+        connection.exec_driver_sql(
+            "UPDATE instruments SET asset_type='bond', face_value=1000, coupon_rate=0, maturity_date='2027-03-30'"
+        )
+    before = rows(engine)
+    schema.baseline_database(engine)
+    schema.upgrade_database(engine)
+    assert rows(engine) == before
+    with engine.connect() as connection:
+        assert connection.exec_driver_sql(
+            "SELECT bond_kind, quote_convention, cusip, day_count, issue_quote FROM instruments"
+        ).first() == (None, None, None, None, None)
 
 
 @pytest.mark.filterwarnings("ignore:Skipped unsupported reflection of expression-based index")
@@ -169,6 +190,7 @@ def test_startup_checks_schema_without_initializing_or_stamping(engine):
     with engine.connect() as connection:
         assert "alembic_version" not in inspect(connection).get_table_names()
     schema.baseline_database(engine)
+    schema.upgrade_database(engine)
     app = create_app(config_for(engine))
     assert app.test_client().get("/api/accounts").status_code == 200
     assert rows(engine) == before
@@ -202,7 +224,7 @@ def future_migration(tmp_path, monkeypatch):
 from alembic import op
 import sqlalchemy as sa
 revision = "0002_test"
-down_revision = "0001_baseline"
+down_revision = "0002_bonds"
 branch_labels = None
 depends_on = None
 def upgrade():
@@ -328,6 +350,7 @@ def test_failed_initialization_rolls_back_all_tables(engine, future_migration):
 def test_reset_recreates_version_and_default_setting(engine):
     legacy_database(engine)
     schema.baseline_database(engine)
+    schema.upgrade_database(engine)
     app = create_app(config_for(engine))
     result = app.test_cli_runner().invoke(args=["reset-db", "--yes"])
     assert result.exit_code == 0, result.output

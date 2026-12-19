@@ -9,6 +9,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { useAccounts, useMeta, useSummary, useTransactions } from "../lib/hooks";
+import BondPositions from "../components/BondPositions";
 import {
   fmtDate,
   fmtMoney,
@@ -32,6 +33,7 @@ import {
 const TONE: Record<string, string> = {
   buy: "buy",
   sell: "sell",
+  redeem: "sell",
   dividend: "income",
   interest: "income",
   deposit: "move",
@@ -219,6 +221,7 @@ export default function AccountDetail() {
         </Card>
       </div>
 
+      <BondPositions holdings={s.holdings} asOf={s.as_of} />
       <Card className="mt-4">
         <CardHeader title="持倉明細" subtitle={`${s.holdings.length} 檔`} />
         {s.holdings.length === 0 ? (

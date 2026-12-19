@@ -43,9 +43,9 @@ exercise legacy baseline detection, initial schema creation, data preservation,
 unknown schemas/revisions, WAL-aware backups, restoring to a new file, startup
 checks, and failed DDL/data upgrades.
 
-Tests inject a **temporary test-only second revision** to exercise a real
-version-to-version upgrade and failure recovery. The shipped head remains
-`0001_baseline`; this change does not introduce new portfolio data columns.
+The shipped head is `0002_bonds`, adding nullable bond metadata without converting
+existing quantities or prices. Tests also inject a temporary revision after this
+head to exercise version-to-version upgrades and failure recovery.
 
 For a release, stop writers, back up, rehearse against that backup using
 `schema_tool.py --database ... [--encrypted]`, and only then run the same steps

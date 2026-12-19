@@ -8,6 +8,7 @@ from ..extensions import db
 from ..models import FxRate, Instrument, Price
 from ..schemas import FxRateIn, PriceIn
 from ..services.market_data import update_market_data
+from ..services.bonds import quote_to_price
 from .common import error, get_json, parse
 
 bp = Blueprint("market", __name__, url_prefix="")
@@ -39,7 +40,17 @@ def list_prices():
 
 @bp.post("/prices")
 def upsert_price():
-    payload, err = parse(PriceIn, get_json())
+    data = get_json()
+    if isinstance(data, dict) and "bond_quote" in data:
+        try:
+            instrument_id = int(data.get("instrument_id"))
+            if not 0 < instrument_id < 2**63:
+                raise ValueError("請選擇有效的債券標的")
+            instrument = db.session.get(Instrument, instrument_id)
+            data["close"] = float(quote_to_price(instrument, data.pop("bond_quote")))
+        except (ValueError, TypeError, OverflowError) as exc:
+            return error(str(exc), 400)
+    payload, err = parse(PriceIn, data)
     if err:
         return err
     instrument = db.session.get(Instrument, payload.instrument_id)

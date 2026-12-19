@@ -56,6 +56,7 @@ export default function SettingsPage() {
   const [priceInstrument, setPriceInstrument] = useState("");
   const [priceDate, setPriceDate] = useState(todayISO());
   const [priceValue, setPriceValue] = useState("");
+  const percentBond = instruments?.find((i) => i.id === Number(priceInstrument))?.quote_convention === "percent";
 
   const symbolOf = useMemo(() => {
     const map = new Map<number, string>();
@@ -332,7 +333,7 @@ export default function SettingsPage() {
             <Field label="標的" className="col-span-2 sm:col-span-1">
               <Select
                 value={priceInstrument}
-                onChange={(e) => setPriceInstrument(e.target.value)}
+                onChange={(e) => { setPriceInstrument(e.target.value); setPriceValue(""); }}
               >
                 <option value="">選擇</option>
                 {instruments?.map((i) => (
@@ -345,7 +346,7 @@ export default function SettingsPage() {
             <Field label="日期">
               <Input type="date" value={priceDate} onChange={(e) => setPriceDate(e.target.value)} />
             </Field>
-            <Field label="收盤價">
+            <Field label={percentBond ? "評估報價（每 100 面額）" : "收盤價"}>
               <Input
                 type="number"
                 step="any"
@@ -361,7 +362,7 @@ export default function SettingsPage() {
                   priceMutation.mutate({
                     instrument_id: Number(priceInstrument),
                     date: priceDate,
-                    close: Number(priceValue),
+                    ...(percentBond ? { bond_quote: Number(priceValue) } : { close: Number(priceValue) }),
                   })
                 }
                 disabled={!priceInstrument || !priceValue || priceMutation.isPending}
@@ -388,7 +389,7 @@ export default function SettingsPage() {
                   <tr className="border-b border-slate-100 text-left text-[11px] uppercase tracking-wide text-slate-400">
                     <th className="px-5 py-2 font-medium">日期</th>
                     <th className="px-3 py-2 font-medium">標的</th>
-                    <th className="px-3 py-2 text-right font-medium">收盤價</th>
+                    <th className="px-3 py-2 text-right font-medium">每單位實際價格</th>
                     <th className="px-3 py-2 font-medium">來源</th>
                     <th className="px-5 py-2" />
                   </tr>

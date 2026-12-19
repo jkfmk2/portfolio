@@ -44,7 +44,7 @@ def apply_txn(state: dict, txn) -> dict | None:
         state["fees"] += fee
         return None
 
-    if txn.type == "sell":
+    if txn.type in ("sell", "redeem"):
         held = state["quantity"]
         sell_qty = qty
         oversold = sell_qty > held + 1e-9

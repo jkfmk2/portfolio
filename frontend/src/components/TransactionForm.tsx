@@ -21,8 +21,8 @@ type SubmitPayload =
   | { kind: "transfer"; body: TransferInput }
   | { kind: "single"; body: Record<string, unknown> };
 
-const NEEDS_INSTRUMENT = new Set(["buy", "sell", "split", "dividend"]);
-const NEEDS_UNITS = new Set(["buy", "sell", "split"]);
+const NEEDS_INSTRUMENT = new Set(["buy", "sell", "redeem", "split", "dividend"]);
+const NEEDS_UNITS = new Set(["buy", "sell", "redeem", "split"]);
 const NEEDS_AMOUNT = new Set([
   "deposit",
   "withdraw",
@@ -33,7 +33,9 @@ const NEEDS_AMOUNT = new Set([
   "dividend",
   "interest",
 ]);
-const USES_FUNDING = new Set(["buy", "sell", "dividend"]);
+const USES_FUNDING = new Set(["buy", "sell", "redeem", "dividend"]);
+
+export type TradePreset = Pick<Transaction, "account_id" | "instrument_id" | "quantity" | "price" | "trade_date">;
 
 export default function TransactionForm({
   accounts,
@@ -41,6 +43,7 @@ export default function TransactionForm({
   meta,
   initial,
   initialType,
+  preset,
   transferOut,
   transferIn,
   onDone,
@@ -51,6 +54,7 @@ export default function TransactionForm({
   meta: Meta;
   initial?: Transaction;
   initialType?: FormType;
+  preset?: TradePreset;
   transferOut?: Transaction;
   transferIn?: Transaction;
   onDone: () => void;
@@ -59,12 +63,16 @@ export default function TransactionForm({
   const queryClient = useQueryClient();
   const pairedTransfer = Boolean(transferOut && transferIn && transferOut.transfer_group_id);
   const formInitial = pairedTransfer ? transferOut : initial;
+  const seed = formInitial ?? preset;
+  const seedInstrument = instruments.find((i) => i.id === seed?.instrument_id);
+  const seedPercent = formInitial?.type !== "split" && seedInstrument?.quote_convention === "percent" && seedInstrument.face_value;
+  const [requestId] = useState(() => crypto.randomUUID());
   const transferGroupId = transferOut?.transfer_group_id ?? initial?.transfer_group_id;
   const [type, setType] = useState<FormType>(
     pairedTransfer ? TRANSFER_TYPE : (initial?.type ?? initialType ?? "buy"),
   );
   const [accountId, setAccountId] = useState(
-    String(formInitial?.account_id ?? accounts[0]?.id ?? ""),
+    String(seed?.account_id ?? accounts[0]?.id ?? ""),
   );
   const [toAccountId, setToAccountId] = useState(
     pairedTransfer
@@ -75,11 +83,11 @@ export default function TransactionForm({
     formInitial?.cash_account_id ? String(formInitial.cash_account_id) : "",
   );
   const [instrumentId, setInstrumentId] = useState(
-    formInitial?.instrument_id ? String(formInitial.instrument_id) : "",
+    seed?.instrument_id ? String(seed.instrument_id) : "",
   );
-  const [tradeDate, setTradeDate] = useState(formInitial?.trade_date?.slice(0, 10) ?? todayISO());
-  const [quantity, setQuantity] = useState(formInitial?.quantity ? String(formInitial.quantity) : "");
-  const [price, setPrice] = useState(formInitial?.price ? String(formInitial.price) : "");
+  const [tradeDate, setTradeDate] = useState(seed?.trade_date?.slice(0, 10) ?? todayISO());
+  const [quantity, setQuantity] = useState(seed?.quantity ? String(Number((seed.quantity * (seedPercent || 1)).toFixed(10))) : "");
+  const [price, setPrice] = useState(seed?.price ? String(seed.price * (seedPercent ? 100 / seedPercent : 1)) : "");
   const [amount, setAmount] = useState(
     formInitial && NEEDS_AMOUNT.has(formInitial.type) && formInitial.gross_amount
       ? String(formInitial.gross_amount)
@@ -114,6 +122,13 @@ export default function TransactionForm({
   );
 
   const isTransfer = type === TRANSFER_TYPE;
+  const percentBond = instrument?.asset_type === "bond" && instrument.quote_convention === "percent" && type !== "split";
+
+  useEffect(() => {
+    if (type === "redeem" && instrument) {
+      setPrice(percentBond ? "100" : String(instrument.face_value ?? ""));
+    }
+  }, [type, instrument, percentBond]);
   const crossCurrency = Boolean(account && toAccount && account.currency !== toAccount.currency);
   const showInstrument = NEEDS_INSTRUMENT.has(type);
   const showUnits = NEEDS_UNITS.has(type);
@@ -202,6 +217,13 @@ export default function TransactionForm({
     // Leaving gross_amount out for trades lets the API recompute it from
     // quantity × price (also when editing).
     if (showAmount) payload.gross_amount = Number(amount || 0);
+    if (percentBond && showUnits) {
+      delete payload.quantity;
+      delete payload.price;
+      payload.nominal_amount = quantity;
+      payload.bond_quote = price;
+    }
+    if (type === "redeem" && !initial) payload.external_id = requestId;
     mutation.mutate({ kind: "single", body: payload });
   };
 
@@ -209,7 +231,7 @@ export default function TransactionForm({
     showAmount
       ? Number(amount || 0)
       : showUnits && quantity && price
-        ? Number(quantity) * Number(price)
+        ? Number(quantity) * Number(price) / (percentBond ? 100 : 1)
         : null;
 
   const net = (() => {
@@ -218,7 +240,7 @@ export default function TransactionForm({
     const f = Number(fee || 0);
     const t = Number(tax || 0);
     if (type === "buy") return -(gross + f + t);
-    if (["sell", "dividend", "interest", "deposit", "transfer_in"].includes(type)) {
+    if (["sell", "redeem", "dividend", "interest", "deposit", "transfer_in"].includes(type)) {
       return gross - f - t;
     }
     if (["withdraw", "transfer_out", "fee", "tax"].includes(type)) {
@@ -237,7 +259,7 @@ export default function TransactionForm({
           <Select
             value={type}
             disabled={isPairedTransfer}
-            onChange={(e) => setType(e.target.value as FormType)}
+            onChange={(e) => { setType(e.target.value as FormType); setQuantity(""); setPrice(""); }}
           >
             {!initial || isTransfer ? (
               <option value={TRANSFER_TYPE}>轉帳（自動建立兩筆）</option>
@@ -340,9 +362,9 @@ export default function TransactionForm({
 
       {showInstrument ? (
         <Field label="標的" hint="股票、ETF、債券皆可，留空則建立無標的的現金收益">
-          <Select value={instrumentId} onChange={(e) => setInstrumentId(e.target.value)}>
+          <Select value={instrumentId} onChange={(e) => { setInstrumentId(e.target.value); setQuantity(""); setPrice(""); }}>
             <option value="">— 選擇標的 —</option>
-            {instruments.map((i) => (
+            {instruments.filter((i) => type !== "redeem" || i.bond_kind === "zero_coupon").map((i) => (
               <option key={i.id} value={i.id}>
                 {i.symbol} · {i.name}（{i.currency}）
               </option>
@@ -353,7 +375,7 @@ export default function TransactionForm({
 
       {showUnits ? (
         <div className="grid grid-cols-2 gap-3">
-          <Field label={type === "split" ? "增減股數" : "數量"}
+          <Field label={type === "split" ? "增減股數" : percentBond ? "交易總面額" : "數量"}
             hint={type === "split" ? "正數增加股數，負數表示反向分割減少股數；不可為零。" : undefined}>
             <Input
               type="number"
@@ -364,13 +386,14 @@ export default function TransactionForm({
               onChange={(e) => setQuantity(e.target.value)}
             />
           </Field>
-          {type !== "split" ? <Field label="成交單價">
+          {type !== "split" ? <Field label={percentBond ? "成交報價（每 100 面額）" : "成交單價"}>
             <Input
               type="number"
               inputMode="decimal"
               step="any"
               placeholder="0"
               value={price}
+              disabled={type === "redeem"}
               onChange={(e) => setPrice(e.target.value)}
             />
           </Field> : null}

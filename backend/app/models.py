@@ -24,6 +24,7 @@ ACCOUNT_TYPES = ("broker", "bank", "cash")
 TXN_TYPES = (
     "buy",
     "sell",
+    "redeem",
     "dividend",
     "interest",
     "deposit",
@@ -61,6 +62,7 @@ ACCOUNT_LABELS = {"broker": "證券帳戶", "bank": "銀行帳戶", "cash": "現
 TXN_LABELS = {
     "buy": "買入",
     "sell": "賣出",
+    "redeem": "到期兌付",
     "dividend": "股利",
     "interest": "利息",
     "deposit": "存入",
@@ -167,6 +169,11 @@ class Instrument(SerializerMixin, db.Model):
     market: Mapped[str] = mapped_column(String(16), default="TW", nullable=False)
     exchange: Mapped[str | None] = mapped_column(String(32))
     # Bond specific
+    bond_kind: Mapped[str | None] = mapped_column(String(20))
+    quote_convention: Mapped[str | None] = mapped_column(String(20))
+    cusip: Mapped[str | None] = mapped_column(String(9))
+    day_count: Mapped[str | None] = mapped_column(String(20))
+    issue_quote: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     face_value: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
     coupon_rate: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     coupon_frequency: Mapped[int | None] = mapped_column(Integer)

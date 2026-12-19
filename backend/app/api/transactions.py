@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from decimal import Decimal
 
 from flask import Blueprint, jsonify, request
 from sqlalchemy import or_
@@ -9,11 +10,12 @@ from ..extensions import db
 from ..models import Account, Instrument, Transaction
 from ..schemas import TransactionIn, TransactionUpdate, TransferIn
 from ..validation import query_date
-from .common import apply_fields, error, get_json, parse
+from ..services.bonds import normalize_trade, validate_bond_ledger, validate_redemption
+from .common import apply_fields, error, get_json, parse, serialized_write
 
 bp = Blueprint("transactions", __name__, url_prefix="/transactions")
 
-TRADE_TYPES = {"buy", "sell", "split"}
+TRADE_TYPES = {"buy", "sell", "split", "redeem"}
 
 
 def _paired_legs(txn: Transaction) -> list[Transaction] | None:
@@ -110,7 +112,7 @@ def _validate_update(txn: Transaction, changes: dict):
     """Validate the final row before mutating either it or a transfer sibling."""
     merged = {name: getattr(txn, name) for name in TransactionIn.model_fields}
     merged.update(changes)
-    if "gross_amount" not in changes and merged["type"] in ("buy", "sell"):
+    if "gross_amount" not in changes and merged["type"] in ("buy", "sell", "redeem"):
         merged["gross_amount"] = None
     return parse(TransactionIn, merged)
 
@@ -163,10 +165,31 @@ def list_transactions():
 
 
 @bp.post("")
+@serialized_write
 def create_transaction():
-    payload, err = parse(TransactionIn, get_json())
+    try:
+        data = normalize_trade(get_json())
+    except ValueError as exc:
+        return error(str(exc), 400)
+    payload, err = parse(TransactionIn, data)
     if err:
         return err
+
+    if payload.type == "redeem" and payload.external_id:
+        previous = Transaction.query.filter_by(type="redeem", external_id=payload.external_id).first()
+        if previous:
+            fields = ("account_id", "cash_account_id", "instrument_id", "trade_date", "note")
+            numeric = ("quantity", "price", "fee", "tax")
+            different = any(getattr(previous, key) != getattr(payload, key) for key in fields)
+            different |= any(
+                Decimal(str(getattr(previous, key))) != Decimal(str(getattr(payload, key))).quantize(
+                    Decimal(".000001") if key in ("quantity", "price") else Decimal(".0001")
+                ) for key in numeric
+            )
+            different |= bool(payload.currency and payload.currency != previous.currency)
+            if different:
+                return error("兌付請求識別碼已用於不同交易", 409)
+            return jsonify(previous.to_dict()), 200
 
     account = db.session.get(Account, payload.account_id)
     if not account:
@@ -209,6 +232,12 @@ def create_transaction():
         external_id=payload.external_id,
     )
     db.session.add(txn)
+    try:
+        validate_redemption(txn)
+        validate_bond_ledger({(txn.account_id, txn.instrument_id)})
+    except ValueError as exc:
+        db.session.rollback()
+        return error(str(exc), 409)
     db.session.commit()
     return jsonify(txn.to_dict()), 201
 
@@ -269,15 +298,23 @@ def get_transaction(txn_id: int):
 
 
 @bp.patch("/<int:txn_id>")
+@serialized_write
 def update_transaction(txn_id: int):
     txn = db.session.get(Transaction, txn_id)
     if not txn:
         return error("transaction_not_found", 404)
 
-    payload, err = parse(TransactionUpdate, get_json())
+    old_pair = (txn.account_id, txn.instrument_id)
+    try:
+        data = normalize_trade(get_json(), txn)
+    except ValueError as exc:
+        return error(str(exc), 400)
+    payload, err = parse(TransactionUpdate, data)
     if err:
         return err
     changes = payload.model_dump(exclude_unset=True)
+    if txn.type == "redeem" and "external_id" in changes and changes["external_id"] != txn.external_id:
+        return error("兌付請求識別碼不可更改", 409)
 
     paired = _paired_legs(txn)
     if paired is not None:
@@ -305,18 +342,31 @@ def update_transaction(txn_id: int):
     # Cash accounts only make sense for transactions that reference an instrument.
     if txn.instrument_id is None:
         txn.cash_account_id = None
-    if "gross_amount" not in changes and txn.type in ("buy", "sell"):
+    if "gross_amount" not in changes and txn.type in ("buy", "sell", "redeem"):
         txn.gross_amount = float(txn.quantity) * float(txn.price)
+    try:
+        validate_redemption(txn)
+        validate_bond_ledger({old_pair, (txn.account_id, txn.instrument_id)})
+    except ValueError as exc:
+        db.session.rollback()
+        return error(str(exc), 409)
     db.session.commit()
     return jsonify(txn.to_dict())
 
 
 @bp.delete("/<int:txn_id>")
+@serialized_write
 def delete_transaction(txn_id: int):
     txn = db.session.get(Transaction, txn_id)
     if not txn:
         return error("transaction_not_found", 404)
+    pair = (txn.account_id, txn.instrument_id)
     for leg in _paired_legs(txn) or [txn]:
         db.session.delete(leg)
+    try:
+        validate_bond_ledger({pair})
+    except ValueError as exc:
+        db.session.rollback()
+        return error(str(exc), 409)
     db.session.commit()
     return "", 204

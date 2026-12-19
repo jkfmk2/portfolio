@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date
 from math import isclose
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     BaseModel as PydanticBaseModel, BeforeValidator, ConfigDict, Field,
@@ -75,6 +75,11 @@ class AccountUpdate(BaseModel):
 
 
 class InstrumentIn(BaseModel):
+    bond_kind: Literal["zero_coupon", "coupon"] | None = None
+    quote_convention: Literal["percent", "unit"] | None = None
+    cusip: str | None = Field(default=None, pattern=r"^[A-Za-z0-9*@#]{9}$")
+    day_count: str | None = Field(default=None, max_length=20)
+    issue_quote: float | None = Field(default=None, gt=0, lt=1e6)
     symbol: str = Field(min_length=1, max_length=32)
     name: str = ""
     asset_type: str = "stock"
@@ -94,6 +99,19 @@ class InstrumentIn(BaseModel):
     interest_rate: float | None = None
     note: str | None = None
     is_active: bool = True
+
+    @model_validator(mode="after")
+    def bond_terms(self):
+        if self.asset_type == "bond":
+            if self.quote_convention == "percent" or self.bond_kind == "zero_coupon":
+                if self.face_value is None or not 0 < self.face_value < 1e14:
+                    raise ValueError("債券每單位面額須大於零")
+            if self.bond_kind == "zero_coupon":
+                self.coupon_rate = 0
+                self.coupon_frequency = None
+                if self.maturity_date is None:
+                    raise ValueError("零息債券須設定到期日")
+        return self
 
     @field_validator("asset_type")
     @classmethod
@@ -141,6 +159,11 @@ class InstrumentIn(BaseModel):
 
 
 class InstrumentUpdate(BaseModel):
+    bond_kind: Literal["zero_coupon", "coupon"] | None = None
+    quote_convention: Literal["percent", "unit"] | None = None
+    cusip: str | None = Field(default=None, pattern=r"^[A-Za-z0-9*@#]{9}$")
+    day_count: str | None = Field(default=None, max_length=20)
+    issue_quote: float | None = Field(default=None, gt=0, lt=1e6)
     symbol: str | None = Field(default=None, min_length=1, max_length=32)
     name: str | None = None
     asset_type: str | None = None
@@ -227,7 +250,7 @@ class TransactionIn(BaseModel):
         gross = gross_amount(self)
         if not -1e16 < gross < 1e16:
             raise ValueError("交易金額絕對值須小於 10^16")
-        if self.type in {"buy", "sell"}:
+        if self.type in {"buy", "sell", "redeem"}:
             if self.quantity < 0.000001 or self.price < 0.000001:
                 raise ValueError("買賣數量與成交單價須至少為 0.000001")
             if gross < 0.0001 and not isclose(gross, 0.0001, rel_tol=1e-12):

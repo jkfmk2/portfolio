@@ -254,6 +254,7 @@ export default function IncomeReportView({
                         <td className="px-3 py-3">
                           <span className="font-medium text-slate-700">{row.symbol}</span>
                           <span className="ml-1.5 text-xs text-slate-400">{row.name}</span>
+                          {row.category ? <p className="text-xs text-slate-500">{row.category}</p> : null}
                         </td>
                         <td className="tabular px-3 py-3 text-right text-slate-600">
                           {fmtQty(row.quantity)}

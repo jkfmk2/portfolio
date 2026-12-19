@@ -29,7 +29,7 @@ def cash_flow(txn) -> tuple[float, str] | None:
 
     if txn_type == "buy":
         return -(gross + fee + tax), currency
-    if txn_type == "sell":
+    if txn_type in ("sell", "redeem"):
         return gross - fee - tax, currency
     if txn_type in CASH_IN:
         return gross - fee - tax, currency

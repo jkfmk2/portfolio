@@ -1,9 +1,29 @@
 from __future__ import annotations
 
 from flask import jsonify, request
+from functools import wraps
 from pydantic import BaseModel, ValidationError
+from sqlalchemy import text
+
+from ..extensions import db
 
 MAX_RANGE_DAYS = 100 * 366
+
+
+def serialized_write(view):
+    """Hold SQLite's write reservation across validation and commit."""
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        try:
+            connection = db.session.connection()
+            if not connection.connection.driver_connection.in_transaction:
+                db.session.execute(text("BEGIN IMMEDIATE"))
+            return view(*args, **kwargs)
+        finally:
+            # Includes validation failures and idempotent responses. Release the
+            # reservation even when an embedding caller retains the app context.
+            db.session.rollback()
+    return wrapped
 
 
 def range_too_large(start, end) -> bool:

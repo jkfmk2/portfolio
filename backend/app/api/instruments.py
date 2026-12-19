@@ -4,9 +4,9 @@ from flask import Blueprint, jsonify, request
 from sqlalchemy import or_
 
 from ..extensions import db
-from ..models import Instrument, Transaction
+from ..models import Instrument, Transaction, Price
 from ..schemas import InstrumentIn, InstrumentUpdate
-from .common import apply_fields, error, get_json, parse
+from .common import apply_fields, error, get_json, parse, serialized_write
 
 bp = Blueprint("instruments", __name__, url_prefix="/instruments")
 
@@ -52,6 +52,7 @@ def get_instrument(instrument_id: int):
 
 
 @bp.patch("/<int:instrument_id>")
+@serialized_write
 def update_instrument(instrument_id: int):
     instrument = db.session.get(Instrument, instrument_id)
     if not instrument:
@@ -71,6 +72,25 @@ def update_instrument(instrument_id: int):
     ).first()
     if duplicate:
         return error("instrument_already_exists", 409)
+    merged = {key: getattr(instrument, key) for key in InstrumentIn.model_fields}
+    merged.update(changes)
+    validated, err = parse(InstrumentIn, merged)
+    if err:
+        return err
+    has_history = (
+        Transaction.query.filter_by(instrument_id=instrument_id).first()
+        or Price.query.filter_by(instrument_id=instrument_id).first()
+    )
+    if has_history and (instrument.asset_type == "bond" or merged["asset_type"] == "bond"):
+        for key in ("face_value", "asset_type", "currency"):
+            if merged[key] != getattr(instrument, key):
+                return error("已有交易或價格，不能更改面額、資產類型或幣別", 409)
+        if Transaction.query.filter_by(instrument_id=instrument_id, type="redeem").first():
+            for key in ("bond_kind", "maturity_date"):
+                if merged[key] != getattr(instrument, key):
+                    return error("已有兌付交易，不能更改債券種類或到期日", 409)
+    if validated.bond_kind == "zero_coupon":
+        changes.update(coupon_rate=0, coupon_frequency=None)
     apply_fields(instrument, changes)
     db.session.commit()
     return jsonify(instrument.to_dict())

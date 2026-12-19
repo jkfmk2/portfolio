@@ -15,6 +15,7 @@ export type Region =
 export type TxnType =
   | "buy"
   | "sell"
+  | "redeem"
   | "dividend"
   | "interest"
   | "deposit"
@@ -37,6 +38,11 @@ export interface Account {
 }
 
 export interface Instrument {
+  bond_kind?: "zero_coupon" | "coupon" | null;
+  quote_convention?: "percent" | "unit" | null;
+  cusip?: string | null;
+  day_count?: string | null;
+  issue_quote?: number | null;
   id: number;
   symbol: string;
   name: string;
@@ -236,6 +242,8 @@ export interface ReportTotals {
 }
 
 export interface ReportRealizedRow {
+  type?: "sell" | "redeem";
+  category?: string;
   transaction_id: number;
   trade_date: string;
   account_id: number;
@@ -570,7 +578,8 @@ export const listPrices = (instrumentId?: number) => {
 export const upsertPrice = (body: {
   instrument_id: number;
   date: string;
-  close: number;
+  close?: number;
+  bond_quote?: number;
   currency?: string;
   source?: string;
 }) => request<PriceRow>("/prices", json("POST", body));

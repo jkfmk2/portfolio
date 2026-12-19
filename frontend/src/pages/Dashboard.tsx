@@ -22,6 +22,7 @@ import {
   YAxis,
 } from "recharts";
 import { useSummary } from "../lib/hooks";
+import BondPositions from "../components/BondPositions";
 import { fmtDate, fmtMoney, fmtNumber, fmtPct, fmtPrice, fmtQty, pnlClass } from "../lib/format";
 import {
   Badge,
@@ -156,6 +157,7 @@ export default function Dashboard() {
         />
       </div>
 
+      <BondPositions holdings={s.holdings} asOf={s.as_of} />
       <div className="mt-4 grid gap-4 lg:grid-cols-5">
         <Card className="lg:col-span-3">
           <CardHeader

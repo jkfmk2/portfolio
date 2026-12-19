@@ -27,6 +27,7 @@ import {
 const TONE: Record<string, string> = {
   buy: "buy",
   sell: "sell",
+  redeem: "sell",
   dividend: "income",
   interest: "income",
   deposit: "move",

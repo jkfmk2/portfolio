@@ -149,7 +149,7 @@ def build_income_report(
         account = accounts.get(txn.account_id)
         bucket = buckets[f"{txn.trade_date.year:04d}-{txn.trade_date.month:02d}"]
 
-        if txn.type == "sell" and sale is not None:
+        if txn.type in ("sell", "redeem") and sale is not None:
             if sale["oversold"]:
                 warnings.append(
                     f"交易 #{txn.id} 賣出 {sale['requested_quantity']:g} "
@@ -163,6 +163,10 @@ def build_income_report(
             realized_rows.append(
                 {
                     "transaction_id": txn.id,
+                    "type": txn.type,
+                    "category": "債券到期損益" if txn.type == "redeem" else (
+                        "債券買賣損益" if instrument.asset_type == "bond" else "買賣損益"
+                    ),
                     "trade_date": txn.trade_date.isoformat(),
                     "account_id": txn.account_id,
                     "account_name": account.name if account else None,
