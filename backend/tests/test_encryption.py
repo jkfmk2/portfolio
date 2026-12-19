@@ -1,11 +1,14 @@
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import sqlcipher3
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
+from sqlalchemy.pool import NullPool
 
 from app import create_app
+from app.extensions import db
 from tests.config import TestConfigBase
 from encrypt_db import encrypt_copy
 from db_tool import activate, status
@@ -69,9 +72,19 @@ def test_flask_can_use_encrypted_database(tmp_path):
         )
 
     app = create_app(EncryptedConfig)
+    with app.app_context():
+        assert isinstance(db.engine.pool, NullPool)
     response = app.test_client().get("/api/accounts")
     assert response.status_code == 200
     assert response.get_json() == []
+
+    def list_entities(index):
+        path = "/api/instruments" if index % 2 else "/api/prices"
+        with app.test_client() as client:
+            return client.get(path).status_code
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        assert list(executor.map(list_entities, range(16))) == [200] * 16
 
 
 def test_encrypted_backup_restore_and_activation(tmp_path):

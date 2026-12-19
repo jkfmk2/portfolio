@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from sqlalchemy.engine import make_url
+from sqlalchemy.pool import NullPool
 
 from .cli import register_cli
 from .extensions import db
@@ -14,6 +16,12 @@ def create_app(config_object: type | None = None, *, initialize: bool = False) -
         config_object = Config
     app = Flask(__name__)
     app.config.from_object(config_object)
+    if make_url(app.config["SQLALCHEMY_DATABASE_URI"]).drivername == "sqlite+pysqlcipher":
+        # SQLCipher defaults to SingletonThreadPool, which can close a connection
+        # still in use by another Flask request when the thread limit is exceeded.
+        options = dict(app.config.get("SQLALCHEMY_ENGINE_OPTIONS") or {})
+        options["poolclass"] = NullPool
+        app.config["SQLALCHEMY_ENGINE_OPTIONS"] = options
     app.json.ensure_ascii = False
     app.json.sort_keys = False
 
