@@ -6,8 +6,8 @@
 
 - 帳戶管理：證券戶、銀行戶、現金帳戶（各自帶幣別），可新增與編輯名稱、類型、幣別、券商、備註及啟用狀態
 - 標的主檔：股票 / ETF / 債券 / 現金；債券可記錄票息、到期日、面額、信用評等，並可編輯基本資料與債券／現金欄位
-- 交易流水帳：買入、賣出、股利、利息、存入、提出、手續費、稅費、轉入轉出、股票分割；利息直接填金額，不需選標的或資金帳戶，股利保留標的並填金額
-- 轉帳：交易頁「轉帳」一次建立同額的 `transfer_out` + `transfer_in` 兩筆，跨幣別可指定換匯後的轉入金額；編輯任一筆會同時帶出兩筆並可一起修改，刪除任一筆會同時刪除兩筆
+- 交易流水帳：買入、賣出、到期兌付、股利、利息、存入、提出、手續費、稅費、轉入轉出、股票分割；利息直接填金額，不需選標的或資金帳戶，股利保留標的並填金額
+- 轉帳：交易頁與帳戶詳情頁「轉帳」一次建立 `transfer_out` + `transfer_in` 兩筆，同幣別金額相同，跨幣別須指定換匯後的轉入金額；編輯任一筆會同時帶出兩筆並可一起修改，刪除任一筆會同時刪除兩筆
 - 交易編輯：列表可直接修改任一筆交易，持倉與損益即時重算
 - 資金帳戶：一筆交易可指定不同的證券帳戶與資金帳戶（交割戶），現金流記在資金帳戶
 - 費用顯示：交易列表顯示成交金額、手續費、稅費與淨收付
@@ -49,7 +49,7 @@ API 的買賣／兌付可傳 `nominal_amount` + `bond_quote`，後端換算為�
 新增兌付傳入穩定的 `external_id` 可安全重試同一請求（前端自動產生）。
 舊版 API 的每單位數量／實際單價仍適用。
 
-**既有資料庫需先備份並執行 `schema_tool.py upgrade` 至 `0002_bonds`。**
+**尚未升級至 `0002_bonds` 的既有資料庫需先備份，並依目前狀態執行 baseline／upgrade。**
 遷移保留舊債券的數量、單價與面額，新欄位留空；請確認舊資料的每單位面額後，
 再選擇百分比報價方式。付息債的應計利息、配息排程及殖利率計算尚未涵蓋。
 
@@ -57,24 +57,30 @@ API 的買賣／兌付可傳 `nominal_amount` + `bond_quote`，後端換算為�
 
 | 層 | 技術 |
 |---|---|
-| 後端 | Python 3.13 / Flask 3 / SQLAlchemy 2 / SQLite / Pydantic |
+| 後端 | Python 3.13 / Flask 3 / SQLAlchemy 2 / Pydantic |
+| 資料庫 | SQLite / SQLCipher（選用加密）/ Alembic |
 | 前端 | React 19 / TypeScript / Vite / Tailwind CSS v4 |
 | 資料 | TanStack Query（快取與失效）、Recharts（圖表） |
+| 測試 | pytest / Playwright |
 
 ## 專案結構
 
 ```
 backend/
   app/
-    __init__.py          app factory
+    __init__.py          app factory、本機 API 防護、SQLCipher 連線設定
     config.py            設定（DB 路徑、基準幣別）
     models.py            Account / Instrument / Transaction / Price / FxRate
     schemas.py           Pydantic 輸入驗證
+    validation.py       共用日期驗證
+    resource_limits.py  API 冷卻與併發限制
     services/portfolio.py 持倉、成本、現金、配置與淨值走勢計算核心
     services/positions.py 移動平均成本更新（總覽與報表共用）
     services/reports.py   期間已實現損益與股息／利息報表
     services/irr.py       總資產 XIRR（年／月／自訂期間）
     services/cashflow.py  現金流與淨額規則（API 與計算共用）
+    services/bonds.py    債券報價換算與流水帳驗證
+    services/market_data.py 市場資料更新與歷史回補
     api/                 REST endpoints
     cli.py               seed-demo / reset-db / update-market / backfill-market
     schema.py            schema 比對與交易式遷移
@@ -83,19 +89,24 @@ backend/
   tests/test_irr.py       IRR 回歸測試
   tests/test_portfolio_history.py 淨值走勢回歸測試
   tests/test_transfers.py 轉帳回歸測試
+  tests/config.py       與正式設定隔離的測試配置
   schema_tool.py         init / status / baseline / upgrade / backup
+  db_tool.py             加密、啟用、驗證、備份、還原
   migrations/           Alembic 基準與後續版本
   data/app.db            SQLite 資料庫（schema_tool.py init 建立）
 frontend/
   src/
     pages/               總覽、交易、標的、帳戶、報表、設定
-    components/          Layout、UI、交易表單
+    components/          Layout、UI、交易表單與共用 TransactionLedger
     lib/                 API client、hooks、格式化、報表期間
+  tests/                 API／邏輯測試及 Chromium E2E
+dev.ps1                  啟動後端與前端
+start-backend.ps1        互動輸入 SQLCipher 密碼並啟動後端
 ```
 
 ## 快速開始
 
-前置需求：Python 3.11+、Node.js 20+。
+建議使用目前鎖定檔已驗證的 Windows / Python 3.13 環境。Vite 8 需要 Node.js 20.19+（20.x）或 22.12+。
 
 ```powershell
 # 1. 安裝後端依賴
@@ -104,7 +115,7 @@ python -m venv .venv
 
 # 2. 安裝前端依賴
 cd frontend
-npm install
+npm ci
 cd ..
 
 # 3. 初始化全新資料庫（既有資料庫改走下方「資料庫版本與升級」流程）
@@ -121,14 +132,15 @@ cd ..
 ```powershell
 # 終端機 A：後端 http://127.0.0.1:5001
 cd backend
-..\.venv\Scripts\python.exe -m flask --app run.py run --port 5001
+..\.venv\Scripts\python.exe -m flask --app run.py run --port 5001 --no-reload
 
 # 終端機 B：前端 http://localhost:5173
 cd frontend
 npm run dev
 ```
 
-或直接執行 `.\dev.ps1` 一次開兩個視窗。
+未使用加密資料庫時，也可從根目錄執行 `.\dev.ps1` 一次開兩個視窗。若已啟用 SQLCipher，
+可從根目錄執行 `.\start-backend.ps1` 互動輸入密碼啟動後端，再於另一終端機執行前端 `npm run dev`。
 
 後端直接執行 `run.py` 時預設不啟用除錯模式；開發時若有需要，可明確使用
 `flask --app run.py --debug run --port 5001`。不要在對外開放的服務啟用除錯模式。
@@ -137,7 +149,7 @@ npm run dev
 
 ### 資料庫版本與升級
 
-資料庫由 **Alembic** 管理版本，基準為 `0001_baseline`，記錄於資料庫內的
+資料庫由 **Alembic** 管理版本，基準為 `0001_baseline`，目前最新版本為 `0002_bonds`，記錄於資料庫內的
 `alembic_version`。採用獨立 `schema_tool.py` 管理指令，而非 Flask-Migrate：
 即使舊 schema 無法啟動 Flask，仍能離線檢查、備份和升級。
 
@@ -228,7 +240,8 @@ cd backend
 ```
 
 依提示輸入並確認密碼（不會顯示）。請使用強密碼並安全保存；**忘記密碼將無法復原加密資料**。
-成功後在啟動後端的 PowerShell 視窗設定以下環境變數，再啟動後端：
+啟用後，可從專案根目錄執行 `.\start-backend.ps1`，每次啟動時互動輸入密碼；腳本結束時會還原執行前的密碼環境變數。
+也可在 `backend/` 的 PowerShell 視窗手動設定環境變數，再啟動後端：
 
 ```powershell
 $env:PORTFOLIO_ENCRYPTED_DB = (Resolve-Path data\app-encrypted.db).Path
@@ -246,6 +259,9 @@ Remove-Variable password
 檔案不存在或密碼錯誤則不會正常啟動。切換後請確認帳戶、交易與總覽正確，並備份加密檔案。
 **原始 `app.db` 與既有 `.bak` 不會自動加密或刪除**；確認加密副本及其備份可用後，
 請自行決定如何安全處理這些明文檔案。加密無法保護程式執行時已解鎖的資料。
+
+Flask 使用 `sqlite+pysqlcipher` 時，應用程式明確採用 SQLAlchemy `NullPool`，避免預設的
+`SingletonThreadPool` 在多個請求同時執行時關閉仍使用中的連線。加密資料庫的併發讀取已納入回歸測試。
 
 #### 狀態、驗證、備份與還原
 
@@ -278,6 +294,8 @@ Remove-Variable password
 
 ### 清空資料 / 重置
 
+重置會刪除目前設定資料庫的所有本機資料，重新建立空白資料庫。此操作僅適用於明確需要清空資料的情境，既有資料庫升級使用 `schema_tool.py upgrade`。
+
 ```powershell
 cd backend
 ..\.venv\Scripts\python.exe -m flask --app run.py reset-db   # 會要求確認
@@ -287,21 +305,22 @@ cd backend
 
 - **成本基礎**：移動平均法。
 - **買入成本** = 數量 × 價格 + 手續費 + 稅費。
-- **賣出已實現損益** = 賣出價金 − 手續費 − 稅費 − 平均成本 × 賣出數量。
+- **賣出／兌付已實現損益** = 收取價金 − 手續費 − 稅費 − 平均成本 × 處分數量。
 - **報表歸屬**：收益報表以交易日期（`trade_date`）歸屬到月份；無活動月份補 0。買入手續費資本化進成本，不重複列為期間費用。
 - **報表匯率**：報表金額以「期間迄日」的匯率換算成基準幣別，與總覽以 `as_of` 換算一致；迄日為今天時可對帳。
 - **股息／利息**：明細同時顯示稅前、費稅、稅後，KPI 以稅後為主。
 - **報表範圍**：只含已實現損益與股息／利息，另彙總期間手續費與稅費；不含未實現損益變動與現金流摘要。現金類交易不列入收益。
 - **IRR 口徑**：XIRR（365 天／年），以所有帳戶的總資產計算，不分帳戶；期初資產（期間開始日前一日估值）視為期初投入，期末資產為迄日估值。
-- **IRR 外部現金流**：只含存入、提出；買進、賣出、股利、利息、手續費與稅費屬組合內部活動，不重複列入。轉入／轉出是帳戶間資金調度，兩腿需同時記錄，也不列入 IRR。
+- **IRR 外部現金流**：只含存入、提出；買進、賣出、兌付、股利、利息、手續費與稅費屬組合內部活動，不重複列入。轉入／轉出是帳戶間資金調度，兩腿需同時記錄，也不列入 IRR。
 - **IRR 年／月／自訂**：每個年度與月份各自以「期初資產＋期間外部現金流＋期末資產」計算年化 IRR；被截斷的期間標記為「部分」。若現金流不足、期間為單日或無法收斂，IRR 顯示「—」。
 - **IRR 資料完整性**：買進若沒有對應的存入紀錄，現金會呈現負值，IRR 可能無法反映真實報酬；建議完整記錄存入／提出。資金若來自外部未追蹤帳戶，請記為「存入」，不要用「轉入」。
 - **淨值走勢**：以各取樣日的 `build_portfolio` 估值畫總資產，公式與總覽共用；週／月取該週／月最後一天。期間增減 = 期末 − 期初，包含存入／提出等現金流，**不代表投資損益**；要看報酬率請用 IRR 報表。
-- **淨收付**：買入為 `−(成交金額 + 手續費 + 稅費)`；賣出、股利、利息、存入為 `成交金額 − 手續費 − 稅費`；提出、轉出、手續費、稅費為 `−(成交金額 + 手續費 + 稅費)`。
+- **淨收付**：買入為 `−(成交金額 + 手續費 + 稅費)`；賣出、兌付、股利、利息、存入、轉入為 `成交金額 − 手續費 − 稅費`；提出、轉出、手續費、稅費為 `−(成交金額 + 手續費 + 稅費)`。股票分割無現金流。
 - **帳戶歸屬**：`account_id` 是證券／持倉帳戶；`cash_account_id` 是資金帳戶（交割戶），留空代表與證券帳戶相同。持倉記在證券帳戶，現金流記在資金帳戶。
 - **現金餘額**：各帳戶所有交易的現金流加總（買入扣款、賣出入帳、股息利息入帳、存提款），依帳戶與幣別分開累計。
 - **計價幣別 vs 曝險幣別**：`currency` 是價格、交易與現金使用的計價／交割幣別；`exposure_currency` 是經濟上的貨幣曝險（留空代表相同）。例如 00662 以 TWD 交易與計價，但底層為 USD，因此 `currency=TWD`、`exposure_currency=USD`。估值仍以計價幣別換算，只有「幣別曝險」統計改用曝險幣別。
-- **股票地區**：`region` 是股票型部位的地區標記（`global|us|tw|jp|eu|cn|em|other`，留空依 `market` 推導：TW→台灣、US→美國、JP→日本、HK→中國、其他→其他）。地區配置只統計資產屬性為股票的持倉，分母為股票市值合計；債券與現金不列入。市值型 ETF 依實際曝險設定，例如 00662 為美國、VWRD 為全球型。
+- **資產屬性**：股票和 ETF 可設定 `asset_class` 為股票、債券、現金或其他，未設定時視為股票；債券及現金類型固定使用其 `asset_type`。資產屬性用於配置統計，標的類型仍決定交易表單及行情更新等行為。
+- **股票地區**：`region` 是股票型部位的地區標記（`global|us|tw|jp|eu|cn|em|other`，留空依 `market` 推導：TW→台灣、US→美國、JP→日本、HK→中國、其他→其他）。地區配置只統計有效資產屬性為股票的持倉，分母為這些部位的市值合計。市值型 ETF 依實際曝險設定，例如 00662 為美國、VWRD 為全球型。
 - **總覽持倉合併**：總覽「持倉明細」以標的合併跨帳戶部位（數量、市值、成本與損益加總，均價按數量加權），一檔標的一列；帳戶頁與 `holdings` 欄位仍保留逐帳戶部位。
 - **轉帳**：`POST /api/transactions/transfer` 在同一筆資料庫交易中建立轉出與轉入兩筆，失敗時兩筆都不會寫入。兩腿以 `transfer_group_id` 配對；前端編輯任一筆時會用 `?transfer_group_id=` 帶出兩腿，並呼叫 `PATCH /api/transactions/transfer/:group_id` 一次更新兩筆（兩邊帳戶、金額、日期與備註都可改）。舊的單筆 `PATCH /api/transactions/:id` 仍會同步日期與備註，同幣別時金額也一起同步，跨幣別則各自保留轉入金額；刪除任一筆會同時刪除兩筆。同幣別時兩腿金額相同；跨幣別時須提供 `to_amount`（換匯後計入轉入帳戶的金額），不會自動套用匯率。轉出／轉入帳戶的幣別決定兩腿的記帳幣別。
 - **已實現損益**：即使持倉已全部賣出仍會保留在總覽與帳戶詳情。
@@ -312,7 +331,7 @@ cd backend
 
 ## 主要 API
 
-API 僅供本機使用；除 CORS 預檢（`OPTIONS`）外，所有請求都必須帶
+API 僅供本機使用，Host 限制為 localhost、127.0.0.1 或 [::1]；除 CORS 預檢（`OPTIONS`）外，所有 API 請求都必須帶
 `X-Portfolio-Request: 1` 標頭。瀏覽器來源僅允許本機前端
 `http://localhost:5173`、`http://127.0.0.1:5173` 與本機後端的 5001 埠；
 其他來源會被拒絕。此標頭不是密碼，不能防止本機其他程式存取 API，
@@ -321,13 +340,13 @@ API 僅供本機使用；除 CORS 預檢（`OPTIONS`）外，所有請求都必�
 | Method | Path | 說明 |
 |---|---|---|
 | GET/POST | `/api/accounts` | 帳戶列表 / 新增 |
-| PATCH/DELETE | `/api/accounts/:id` | 更新 / 刪除（有交易則阻擋） |
+| GET/PATCH/DELETE | `/api/accounts/:id` | 單一帳戶 / 更新 / 刪除（有交易則阻擋） |
 | GET/POST | `/api/instruments` | 標的列表 / 新增 |
-| PATCH/DELETE | `/api/instruments/:id` | 更新 / 刪除 |
+| GET/PATCH/DELETE | `/api/instruments/:id` | 單一標的 / 更新 / 刪除 |
 | GET/POST | `/api/transactions` | 交易列表（可篩選）/ 新增 |
 | POST | `/api/transactions/transfer` | 一次建立轉出＋轉入兩筆（原子操作） |
 | PATCH | `/api/transactions/transfer/:group_id` | 一次更新整個轉帳群的兩筆 |
-| PATCH/DELETE | `/api/transactions/:id` | 更新 / 刪除（轉帳仍會連動） |
+| GET/PATCH/DELETE | `/api/transactions/:id` | 單筆交易 / 更新 / 刪除（轉帳仍會連動） |
 | GET | `/api/portfolio/summary` | 總資產、持倉、配置、現金、損益 |
 | GET | `/api/portfolio/holdings` | 僅持倉與現金 |
 | GET | `/api/portfolio/history` | 每日／週／月總資產走勢 |
@@ -335,17 +354,22 @@ API 僅供本機使用；除 CORS 預檢（`OPTIONS`）外，所有請求都必�
 | GET | `/api/reports/irr` | 總資產年／月／自訂期間 IRR |
 | POST | `/api/market/update` | 抓取最近交易日價格與最新匯率並寫入 |
 | GET/POST | `/api/prices` | 價格列表 / 新增或覆蓋 |
+| DELETE | `/api/prices/:id` | 刪除價格 |
 | GET/POST | `/api/fx-rates` | 匯率列表 / 新增或覆蓋 |
+| DELETE | `/api/fx-rates/:id` | 刪除匯率 |
 | GET | `/api/meta` | 枚舉值、基準幣別 |
+| GET | `/api/health` | 後端健康檢查 |
 
 `/api/portfolio/summary` 支援 `?date=YYYY-MM-DD` 回溯指定日期、`?base=USD` 切換計價幣別、`?account_id=1` 只看單一帳戶。交易列表的 `?account_id=1` 會同時比對證券帳戶與資金帳戶；另有 `?cash_account_id=1` 只看資金帳戶。`allocation_by_class` 依資產屬性（股票／債券／現金／其他）統計：債券、現金標的由 `asset_type` 決定，股票及 ETF 則取標的的 `asset_class`（`stock|bond|cash|other`，未設定視為股票）。`allocation_by_exposure` 依曝險幣別（`exposure_currency`，未設定時同 `currency`）統計；`allocation_by_currency` 與 `totals_by_currency` 仍以計價／交易幣別計算。`allocation_by_region` 只統計資產屬性為股票的持倉（`region`，未設定時依 `market`），`pct` 以股票市值合計（`stock_value`）為分母。`holdings` 為逐帳戶部位，`holdings_aggregated` 為同一標的跨帳戶合併後的部位（供總覽持倉明細使用）。
 
 `/api/portfolio/history` 支援 `?from=YYYY-MM-DD&to=YYYY-MM-DD`（`to` 預設今天）、`?base=USD` 與 `?interval=day|week|month`（預設 `day`）；一律以所有帳戶總資產計算，不支援 `account_id`。省略 `from` 代表從最早交易日開始，比最早交易日更早的 `from` 也會自動調到最早交易日。週／月以該週／月最後一天取樣；日期格式錯誤回 `invalid_date`，`interval` 錯誤回 `invalid_interval`，`from > to` 回 `invalid_date_range`。回傳 `from`、`to`、`base_currency`、`interval`、`points`（`date`、`total_value`、`securities_value`、`cash_value`）與 `warnings`。
 
-所有 API 日期只接受有效的 `YYYY-MM-DD` 日曆日期；省略有預設值的查詢參數才會套用預設，明確傳入空字串不會被忽略。交易列表的 `start > end`、歷史走勢及報表的 `from > to` 都回 `invalid_date_range`。
+交易列表可組合 `account_id`、`cash_account_id`、`instrument_id`、`type`、`transfer_group_id`、`start`、`end` 查詢；`start`／`end` 含起訖日。結果依交易日期及 ID 新到舊排序，回傳 `{ items, total }`，`total` 是篩選後的全部筆數。`limit` 預設 200、上限 1000，`offset` 預設 0。帳戶詳情頁使用每頁 50 筆進行分頁，全部交易頁仍以最多 300 筆顯示。
+
+交易列表、總覽／持倉、歷史走勢及報表的日期查詢參數，以及 JSON 本文中經日期欄位驗證的值，接受有效的 `YYYY-MM-DD` 日曆日期。這些查詢僅在省略有預設值的日期參數時才套用預設，明確傳入空字串會回錯。交易列表的 `start > end`、歷史走勢及報表的 `from > to` 都回 `invalid_date_range`。價格列表另支援 `start` 篩選，現有實作直接以日期欄位比較，建議傳入標準日期格式。
 
 為避免過度耗用資源，歷史走勢的指定期間與實際資料範圍都限制為最多 100 × 366 天，
-日取樣最多 10 × 366 天；收入及 IRR 報表最多 100 × 366 天。超出限制回
+日取樣最多 10 × 366 天；收益及 IRR 報表最多 100 × 366 天。報表與歷史走勢也拒絕可能造成日期計算溢位的邊界年份。超出限制回
 `date_range_too_large`；API 請求本文上限為 1 MiB。同一後端程序不會同時執行兩個
 市場更新，重疊請求回 `market_update_in_progress`（429）；此限制不跨程序。
 市場更新每次接受請求後有 60 秒冷卻期（包含失敗的更新），期間回
@@ -383,7 +407,7 @@ cd backend
 
 更新規則：
 
-- 只處理 `is_active` 的股票與 ETF；債券、現金與停用標的會跳過。
+- 只處理 `is_active` 且 `asset_type` 為股票及 ETF 的標的；即使資產屬性設為債券、現金或其他，也仍依標的類型更新行情。債券及現金類型與停用標的會跳過。
 - 台股上市用 [TWSE OpenAPI](https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL)，上櫃用 [TPEx OpenAPI](https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes)；查不到時會再用 Yahoo Finance 的 `.TW` / `.TWO` 代碼嘗試。
 - 其他市場用 Yahoo Finance chart endpoint（非官方來源，可能失效）；倫敦交易所（`exchange = LSE` / `LSE1`）會自動改用 `.L` 代码。
 - 匯率用 [Frankfurter](https://frankfurter.dev/) v2，以 `USD` 為基礎抓取使用中的幣別；`TWD → USD` 由反向匯率換算。
@@ -399,7 +423,7 @@ cd backend
 ```powershell
 cd backend
 
-# 預設：最早交易日期 ～ 今天（目前 2010-04-27 ～ 2026-11-29）
+# 預設：資料庫最早交易日期 ～ 今天
 ..\.venv\Scripts\python.exe -m flask --app run.py backfill-market
 
 # 指定範圍
@@ -419,7 +443,7 @@ cd backend
 - 單一標的或單一年份失敗只記入 `errors` 並繼續，最後統一 commit；失敗時 rollback。
 - 輸出摘要含 `from` / `to` / `overwrite`、`prices`、`fx_rates`（各含 `added` / `updated` / `existing` / `skipped` / `total` / `skipped_items`）與 `errors`。
 
-> 注意：Yahoo 與 Frankfurter 都是第三方來源，所得價格／匯率僅供參考；回補時間約數分鐘（31 檔標的 + 每年一段匯率），中斷後重跑即可補齊缺漏。
+> 注意：Yahoo 與 Frankfurter 都是第三方來源，所得價格／匯率僅供參考；回補時間視啟用標的數量、期間及來源回應而定，中斷後可重新執行補齊缺漏。
 
 ## 測試
 
@@ -429,6 +453,8 @@ cd backend
 cd backend
 ..\.venv\Scripts\python.exe -m pytest -q
 ```
+
+後端測試使用 `backend/tests/config.py` 中的隔離設定及暫存資料庫，不依賴正式 `.env`、加密啟用設定或正式密碼。涵蓋交易、資產配置、報表、市場資料、API 防護、加密及 migration。
 
 前端使用 Playwright，包含 API client／日期邏輯測試與 Chromium 端對端流程測試。
 先完成後端 `.venv` 及依賴安裝，再從專案根目錄執行：
@@ -445,8 +471,8 @@ npm test
 SQLite 資料庫、每個瀏覽器案例重建測試資料；不讀取正式 `.env`、加密設定或個人投資資料。
 測試連接埠若被占用會直接失敗，不會沿用既有服務。
 
-涵蓋交易新增／編輯、同幣別及跨幣別配對轉帳、查詢失敗／空資料／重試、選單查詢失敗、
-市場更新冷卻、`Retry-After`、API 錯誤資訊及重試策略。市場資料使用固定測試回應。
+涵蓋交易新增／編輯／刪除、帳戶詳情頁的交易預設與日期、類型、標的篩選及分頁、同幣別及跨幣別配對轉帳、
+股票標的資產屬性、零息債兌付、查詢錯誤與重試、市場更新冷卻、`Retry-After`、API 錯誤資訊及重試策略。市場資料使用固定測試回應。
 失敗時會保留截圖和 trace，可用 `npm run test:report` 查看 HTML 報告。
 詳細覆蓋範圍與單獨執行方式見 [`frontend/tests/README.md`](frontend/tests/README.md)。
 
@@ -458,7 +484,7 @@ SQLite 資料庫、每個瀏覽器案例重建測試資料；不讀取正式 `.e
 4. **CSV 匯入匯出**：從券商對帳單批次匯入、備份。
 5. **交易複製 / 批次編輯**：快速輸入相似交易。
 6. **目標配置**：設定目標比例，計算再平衡建議。
-7. **登入與加密**：若要放到雲端或手機存取。
+7. **登入與遠端存取**：若要放到雲端或手機存取，需另行設計認證及部署；本機 SQLCipher 資料庫加密已實作。
 
 ## 注意事項
 
